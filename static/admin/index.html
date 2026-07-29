@@ -917,9 +917,10 @@
 
       try {
         const modelStatus = await api.get('/api/v1/model/status');
+        const loadedScenes = modelStatus.loaded_scenes || [];
         ['ecommerce', 'news', 'video'].forEach(s => {
           const el = document.getElementById(`model-status-${s}`).querySelector('.model-status-text');
-          const loaded = modelStatus[s]?.loaded || modelStatus.models?.[s]?.loaded || false;
+          const loaded = loadedScenes.includes(s) || modelStatus.scene_models?.[s]?.recall || false;
           if (loaded) {
             el.innerHTML = '<span class="text-green-600">✓ 已加载</span>';
           } else {
@@ -934,16 +935,26 @@
 
       try {
         const stats = await api.get(`/api/v1/stats/${scene}`);
-        document.getElementById('stat-users').textContent = formatNumber(stats.total_users || stats.users || 0);
-        document.getElementById('stat-items').textContent = formatNumber(stats.total_items || stats.items || 0);
-        document.getElementById('stat-behaviors').textContent = formatNumber(stats.total_behaviors || stats.behaviors || 0);
-        const users = stats.total_users || stats.users || 1;
-        const behaviors = stats.total_behaviors || stats.behaviors || 0;
+        const totalUsers = stats.total_users || stats.users || stats.user_count || 0;
+        const totalItems = stats.total_items || stats.items || stats.item_count || 0;
+        const totalBehaviors = stats.total_behaviors || stats.behaviors || stats.behavior_count || 0;
+        document.getElementById('stat-users').textContent = formatNumber(totalUsers);
+        document.getElementById('stat-items').textContent = formatNumber(totalItems);
+        document.getElementById('stat-behaviors').textContent = formatNumber(totalBehaviors);
+        const users = totalUsers || 1;
+        const behaviors = totalBehaviors || 0;
         document.getElementById('stat-activity').textContent = (behaviors / users).toFixed(2);
         document.getElementById('feedback-count').textContent = formatNumber(stats.total_feedbacks || stats.feedbacks || behaviors || 0);
-        document.getElementById('user-count').textContent = formatNumber(stats.total_users || stats.users || 0);
+        document.getElementById('user-count').textContent = formatNumber(totalUsers);
 
-        const categories = stats.top_categories || stats.categories || [];
+        // 兼容数组格式 [[name, count], ...] 和对象格式 [{name, count}, ...]
+        let rawCategories = stats.top_categories || stats.categories || [];
+        const categories = rawCategories.map(cat => {
+          if (Array.isArray(cat)) {
+            return { name: cat[0], count: cat[1] };
+          }
+          return cat;
+        });
         const catContainer = document.getElementById('top-categories');
         if (categories.length > 0) {
           const maxCount = Math.max(...categories.map(c => c.count || c.value || 0));
@@ -968,7 +979,7 @@
           catSelect.innerHTML = '<option value="">全部分类</option>';
           categories.forEach(cat => {
             const name = cat.name || cat.category || cat._id;
-            if (name) {
+            if (name && name !== '未知') {
               const opt = document.createElement('option');
               opt.value = name;
               opt.textContent = name;

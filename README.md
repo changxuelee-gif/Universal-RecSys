@@ -72,6 +72,22 @@ Universal-RecSys 是一套基于 PyTorch + FastAPI 构建的**企业级通用推
 
 ---
 
+## 📸 效果预览
+
+### 🛒 电商商品管理后台（橙色主题）
+
+![电商商品数据概览](screenshots/01-dashboard-ecommerce.png)
+
+### 📰 新闻资讯管理后台（蓝色主题）
+
+![新闻资讯数据概览](screenshots/02-dashboard-news.png)
+
+### 🎬 短视频管理后台（红色主题）
+
+![短视频数据概览](screenshots/03-dashboard-video.png)
+
+---
+
 ## 🖼️ 管理后台
 
 > 启动服务后访问 http://localhost:8000/admin/ 即可体验
