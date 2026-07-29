@@ -1,0 +1,40 @@
+version: '3.8'
+
+services:
+  recsys-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: universal-recsys
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+      - ./saved_models:/app/saved_models
+      - ./logs:/app/logs
+      - ./evaluation_output:/app/evaluation_output
+      - ./configs:/app/configs
+    environment:
+      - TZ=Asia/Shanghai
+      - PYTHONUNBUFFERED=1
+    deploy:
+      resources:
+        limits:
+          cpus: '4'
+          memory: 8G
+        reservations:
+          cpus: '1'
+          memory: 2G
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    networks:
+      - recsys-network
+
+networks:
+  recsys-network:
+    driver: bridge

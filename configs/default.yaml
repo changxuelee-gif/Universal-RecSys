@@ -1,0 +1,304 @@
+# ============================================================
+# 商业化通用多媒体内容个性化推荐系统 - 默认配置文件
+# ============================================================
+
+# 实验随机种子
+seed: 42
+
+# -------------------- 场景配置 --------------------
+scene:
+  # 当前使用场景，可选：ecommerce(电商), news(新闻), video(视频)
+  current: "ecommerce"
+  
+  # 电商场景配置
+  ecommerce:
+    name: "电商推荐"
+    # 用户特征字段
+    user_features: ["user_id", "age", "gender", "city", "purchase_level", "register_days"]
+    # 物品特征字段
+    item_features: ["item_id", "category_id", "brand_id", "price", "sales_level", "tags"]
+    # 上下文特征字段
+    context_features: ["hour", "day_of_week", "device_type", "channel"]
+    # 行为序列长度
+    seq_length: 50
+  
+  # 新闻场景配置
+  news:
+    name: "新闻推荐"
+    user_features: ["user_id", "age", "gender", "city", "preferred_categories", "reading_level"]
+    item_features: ["news_id", "category_id", "author_id", "publish_time", "keywords", "topic_vector"]
+    context_features: ["hour", "day_of_week", "network_type", "reading_position"]
+    seq_length: 30
+  
+  # 视频场景配置
+  video:
+    name: "短视频推荐"
+    user_features: ["user_id", "age", "gender", "city", "active_level", "follow_tags"]
+    item_features: ["video_id", "author_id", "category_id", "duration", "tags", "music_id", "cover_style"]
+    context_features: ["hour", "day_of_week", "network_type", "is_weekend", "battery_level"]
+    seq_length: 100
+
+# -------------------- 数据配置 --------------------
+data:
+  # 数据根目录
+  data_dir: "data"
+  # 训练数据路径
+  train_data: "data/train.parquet"
+  # 验证数据路径
+  val_data: "data/val.parquet"
+  # 测试数据路径
+  test_data: "data/test.parquet"
+  # 用户画像数据路径
+  user_profile: "data/user_profile.parquet"
+  # 物品元数据路径
+  item_meta: "data/item_meta.parquet"
+  
+  # 数据集划分比例（训练/验证/测试）
+  train_ratio: 0.8
+  val_ratio: 0.1
+  test_ratio: 0.1
+  
+  # 批大小
+  batch_size: 256
+  # 数据加载工作线程数
+  num_workers: 4
+  # 是否打乱数据
+  shuffle: true
+  # 负采样数量
+  neg_samples: 4
+
+# -------------------- 召回配置 --------------------
+recall:
+  # 召回结果融合TopN
+  recall_topn: 200
+  # 粗排后保留TopN进入精排
+  pre_rerank_topn: 50
+  
+  # 各路召回通道配置
+  channels:
+    # 协同过滤召回（ItemCF）
+    item_cf:
+      enabled: true
+      topn: 100
+      weight: 0.3
+      # 相似度计算方式：cosine, jaccard
+      similarity: "cosine"
+    
+    # 协同过滤召回（UserCF）
+    user_cf:
+      enabled: true
+      topn: 100
+      weight: 0.2
+      # 邻居用户数量
+      n_neighbors: 50
+    
+    # 向量召回（双塔模型）
+    vector_recall:
+      enabled: true
+      topn: 100
+      weight: 0.4
+      # 向量维度
+      embedding_dim: 64
+      # 索引类型：flat, ivf, hnsw
+      index_type: "hnsw"
+      # FAISS索引参数
+      index_params:
+        M: 32
+        efSearch: 64
+        efConstruction: 200
+    
+    # 热门召回
+    hot_recall:
+      enabled: true
+      topn: 50
+      weight: 0.05
+      # 热门统计时间窗口（小时）
+      time_window: 72
+    
+    # 新品召回
+    new_item_recall:
+      enabled: true
+      topn: 30
+      weight: 0.05
+      # 新品定义时间窗口（天）
+      new_item_window: 7
+
+# -------------------- 模型配置（DeepFM精排） --------------------
+model:
+  # 模型名称：deepfm, wide_deep, din
+  name: "deepfm"
+  # 嵌入维度
+  embedding_dim: 32
+  # 用户ID嵌入维度
+  user_id_dim: 64
+  # 物品ID嵌入维度
+  item_id_dim: 64
+  # Deep部分隐藏层配置
+  hidden_units: [256, 128, 64]
+  # Dropout率
+  dropout: 0.2
+  # 激活函数：relu, gelu, leaky_relu
+  activation: "relu"
+  # 是否使用BatchNorm
+  use_bn: true
+  # FM部分是否使用
+  use_fm: true
+  # Deep部分是否使用
+  use_deep: true
+  # 输出层激活函数
+  output_activation: "sigmoid"
+
+# -------------------- 训练配置 --------------------
+training:
+  # 训练总轮数
+  epochs: 30
+  # 初始学习率
+  lr: 1.0e-3
+  # 权重衰减（L2正则化）
+  weight_decay: 1.0e-5
+  # 早停耐心值（验证集AUC不提升的轮数，0表示禁用早停）
+  patience: 5
+  # 学习率调度器：cosine, step, plateau, none
+  scheduler: "cosine"
+  # 学习率衰减系数（StepLR使用）
+  lr_decay: 0.5
+  # 学习率衰减步长（StepLR使用）
+  lr_step: 5
+  # 梯度裁剪阈值（0表示不裁剪）
+  grad_clip: 5.0
+  # 是否混合精度训练
+  amp: true
+  # 梯度累积步数
+  accumulation_steps: 1
+  # 验证频率（每N步验证一次）
+  val_interval: 500
+  # 保存检查点频率（每N轮保存一次）
+  save_interval: 1
+  # 最优模型保存路径
+  best_model_path: "saved_models/best_model.pth"
+  # 检查点保存路径
+  checkpoint_dir: "saved_models"
+  # 设备配置：auto, cpu, cuda, cuda:0, cuda:1
+  device: "auto"
+
+# -------------------- 优化器配置 --------------------
+optimizer:
+  # 优化器类型：adam, adamw, sgd, adagrad
+  type: "adamw"
+  # Adam/AdamW的beta1参数
+  beta1: 0.9
+  # Adam/AdamW的beta2参数
+  beta2: 0.999
+  # SGD动量参数
+  momentum: 0.9
+
+# -------------------- 损失函数配置 --------------------
+loss:
+  # 损失函数类型：bce, focal, bpr
+  type: "bce"
+  # Focal Loss的gamma参数
+  focal_gamma: 2.0
+  # Focal Loss的alpha参数
+  focal_alpha: 0.25
+  # 正样本权重（用于类别不平衡）
+  pos_weight: 1.0
+
+# -------------------- 冷启动配置 --------------------
+coldstart:
+  # 新用户定义：注册天数小于该值视为新用户
+  new_user_days: 3
+  # 新物品定义：上架天数小于该值视为新物品
+  new_item_days: 7
+  # 新用户交互次数阈值：少于该值视为冷启动用户
+  new_user_interactions: 5
+  
+  # 新用户冷启动策略
+  user_strategy:
+    # 是否使用热门兜底
+    use_hot_fallback: true
+    # 是否使用注册信息粗粒度推荐
+    use_demographic: true
+    # 是否使用主动探索（EE策略）
+    use_exploration: true
+    # 探索比例（epsilon-greedy）
+    exploration_rate: 0.2
+    # Bandit算法：epsilon_greedy, ucb, thompson_sampling
+    bandit_algorithm: "ucb"
+  
+  # 新物品冷启动策略
+  item_strategy:
+    # 是否给予新品流量扶持
+    use_traffic_boost: true
+    # 新品初始流量池大小
+    initial_traffic_pool: 1000
+    # 是否使用内容相似度召回
+    use_content_similarity: true
+    # 是否使用A/B测试快速验证
+    use_ab_test: true
+
+# -------------------- 重排配置 --------------------
+rerank:
+  # 是否启用重排
+  enabled: true
+  # 多样性权重（MMR）
+  diversity_weight: 0.3
+  # 公平性约束（同类别最大占比）
+  max_same_category_ratio: 0.3
+  # 是否去除已曝光物品
+  filter_exposed: true
+  # 是否已点击/购买过滤
+  filter_interacted: true
+
+# -------------------- 评估配置 --------------------
+evaluation:
+  # 评估指标：auc, logloss, ndcg, hitrate, recall, precision
+  metrics: ["auc", "logloss", "ndcg@5", "ndcg@10", "hitrate@5", "hitrate@10"]
+  # TopN评估列表
+  topk_list: [5, 10, 20, 50]
+
+# -------------------- 服务配置 --------------------
+service:
+  # API服务端口
+  port: 8000
+  # 服务主机地址
+  host: "0.0.0.0"
+  # 工作进程数
+  workers: 4
+  # 每个请求的超时时间（秒）
+  timeout: 30
+  # 最大并发请求数
+  max_concurrency: 100
+  # 推荐结果缓存大小
+  cache_size: 10000
+  # 缓存过期时间（秒）
+  cache_ttl: 300
+  # 是否启用请求日志
+  request_log: true
+  # 推荐结果默认返回数量
+  default_rec_num: 20
+
+# -------------------- 路径配置 --------------------
+paths:
+  # 数据目录
+  data_dir: "data"
+  # 模型保存目录
+  model_dir: "saved_models"
+  # 日志目录
+  log_dir: "logs"
+  # 输出目录（评估结果、可视化等）
+  output_dir: "outputs"
+  # 向量索引保存路径
+  index_dir: "saved_models/faiss_index"
+
+# -------------------- 日志配置 --------------------
+logging:
+  # 日志级别：DEBUG, INFO, WARNING, ERROR
+  level: "INFO"
+  # 是否使用TensorBoard
+  tensorboard: true
+  # 是否打印模型信息
+  print_model: true
+  # 是否打印进度条
+  progress_bar: true
+  # 日志文件名前缀
+  log_prefix: "recsys"
