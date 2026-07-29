@@ -1,8 +1,8 @@
-FROM python:3.9-slim
+FROM python:3.11-slim
 
 LABEL maintainer="recsys-team"
-LABEL description="Commercial Universal Multimedia Content Personalized Recommendation System"
-LABEL version="1.0.0"
+LABEL description="RecSaaS - Commercial Universal Multimedia Content Personalized Recommendation System (SaaS Edition)"
+LABEL version="2.0.0"
 
 WORKDIR /app
 
@@ -28,13 +28,18 @@ RUN pip install --upgrade pip && \
 
 COPY . .
 
-RUN mkdir -p logs saved_models data evaluation_output logs/service
+RUN mkdir -p logs saved_models data evaluation_output saas_data logs/service
 
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD curl -f http://localhost:8000/api/health || exit 1
+    CMD curl -f http://localhost:8000/api/v1/health || exit 1
 
+# 启动脚本：执行数据库迁移、初始化数据，然后启动服务
+COPY docker-entrypoint.sh /app/docker-entrypoint.sh
+RUN chmod +x /app/docker-entrypoint.sh
+
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
 CMD ["gunicorn", "api:app", \
      "--workers", "2", \
      "--worker-class", "uvicorn.workers.UvicornWorker", \

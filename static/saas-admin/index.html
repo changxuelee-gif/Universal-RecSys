@@ -1,0 +1,1331 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RecSaaS - 通用推荐系统管理后台</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#4F46E5',
+                        sidebar: '#0f172a',
+                    }
+                }
+            }
+        }
+    </script>
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .content-auto {
+                content-visibility: auto;
+            }
+            .scrollbar-thin {
+                scrollbar-width: thin;
+            }
+            .scrollbar-thin::-webkit-scrollbar {
+                width: 6px;
+                height: 6px;
+            }
+            .scrollbar-thin::-webkit-scrollbar-track {
+                background: #f1f5f9;
+            }
+            .scrollbar-thin::-webkit-scrollbar-thumb {
+                background: #cbd5e1;
+                border-radius: 3px;
+            }
+            .scrollbar-thin::-webkit-scrollbar-thumb:hover {
+                background: #94a3b8;
+            }
+            .blink {
+                animation: blink 1s ease-in-out infinite;
+            }
+            @keyframes blink {
+                0%, 100% { opacity: 1; }
+                50% { opacity: 0.5; }
+            }
+            .progress-bar {
+                animation: progress 2s ease-in-out infinite;
+            }
+            @keyframes progress {
+                0% { width: 0%; }
+                50% { width: 70%; }
+                100% { width: 100%; }
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800">
+    <div id="app"></div>
+    <div id="toast-container" class="fixed top-4 right-4 z-50 space-y-2"></div>
+    <div id="modal-container"></div>
+
+    <script>
+    const Store = {
+        getToken() { return localStorage.getItem('recsaas_token'); },
+        setToken(token) { localStorage.setItem('recsaas_token', token); },
+        clearToken() { localStorage.removeItem('recsaas_token'); },
+        
+        getUser() {
+            const userStr = localStorage.getItem('recsaas_user');
+            return userStr ? JSON.parse(userStr) : null;
+        },
+        setUser(user) { localStorage.setItem('recsaas_user', JSON.stringify(user)); },
+        clearUser() { localStorage.removeItem('recsaas_user'); },
+        
+        getCurrentSceneId() { return localStorage.getItem('recsaas_scene'); },
+        setCurrentSceneId(id) { localStorage.setItem('recsaas_scene', id); },
+        
+        isAuthenticated() { return !!this.getToken(); },
+        
+        logout() {
+            this.clearToken();
+            this.clearUser();
+            localStorage.removeItem('recsaas_scene');
+            window.location.hash = '#/login';
+        }
+    };
+
+    const API = {
+        baseURL: '/api/v1',
+        
+        async request(endpoint, options = {}) {
+            const token = Store.getToken();
+            const headers = {
+                'Content-Type': 'application/json',
+                ...(token ? { 'Authorization': 'Bearer ' + token } : {}),
+                ...options.headers
+            };
+            
+            try {
+                const response = await fetch(this.baseURL + endpoint, {
+                    ...options,
+                    headers
+                });
+                
+                if (response.status === 401) {
+                    Store.logout();
+                    Toast.error('登录已过期，请重新登录');
+                    return null;
+                }
+                
+                const data = await response.json();
+                
+                if (!response.ok) {
+                    Toast.error(data.message || '请求失败');
+                    return null;
+                }
+                
+                return data;
+            } catch (error) {
+                Toast.error('网络错误，请稍后重试');
+                console.error('API Error:', error);
+                return null;
+            }
+        },
+        
+        get(endpoint) {
+            return this.request(endpoint, { method: 'GET' });
+        },
+        
+        post(endpoint, body) {
+            return this.request(endpoint, {
+                method: 'POST',
+                body: JSON.stringify(body)
+            });
+        },
+        
+        put(endpoint, body) {
+            return this.request(endpoint, {
+                method: 'PUT',
+                body: JSON.stringify(body)
+            });
+        },
+        
+        delete(endpoint) {
+            return this.request(endpoint, { method: 'DELETE' });
+        }
+    };
+
+    const Toast = {
+        show(message, type, duration) {
+            type = type || 'info';
+            duration = duration || 3000;
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            
+            const colors = {
+                success: 'bg-green-500',
+                error: 'bg-red-500',
+                info: 'bg-blue-500',
+                warning: 'bg-yellow-500'
+            };
+            
+            const icons = {
+                success: 'fa-check-circle',
+                error: 'fa-times-circle',
+                info: 'fa-info-circle',
+                warning: 'fa-exclamation-circle'
+            };
+            
+            toast.className = colors[type] + ' text-white px-4 py-3 rounded-lg shadow-lg flex items-center gap-3 transform translate-x-full transition-transform duration-300';
+            toast.innerHTML = '<i class="fas ' + icons[type] + '"></i><span>' + message + '</span>';
+            
+            container.appendChild(toast);
+            
+            setTimeout(() => toast.classList.remove('translate-x-full'), 10);
+            
+            setTimeout(() => {
+                toast.classList.add('translate-x-full');
+                setTimeout(() => toast.remove(), 300);
+            }, duration);
+        },
+        
+        success(msg) { this.show(msg, 'success'); },
+        error(msg) { this.show(msg, 'error'); },
+        info(msg) { this.show(msg, 'info'); },
+        warning(msg) { this.show(msg, 'warning'); }
+    };
+
+    const Modal = {
+        show(title, content, onConfirm, confirmText, cancelText) {
+            confirmText = confirmText || '确认';
+            cancelText = cancelText || '取消';
+            const container = document.getElementById('modal-container');
+            container.innerHTML = '<div class="fixed inset-0 bg-black/50 flex items-center justify-center z-40" id="modal-overlay"><div class="bg-white rounded-xl shadow-2xl w-full max-w-lg mx-4 transform scale-95 opacity-0 transition-all duration-200" id="modal-content"><div class="flex items-center justify-between px-6 py-4 border-b"><h3 class="text-lg font-semibold text-gray-800">' + title + '</h3><button onclick="Modal.close()" class="text-gray-400 hover:text-gray-600"><i class="fas fa-times text-xl"></i></button></div><div class="px-6 py-4" id="modal-body">' + content + '</div><div class="flex justify-end gap-3 px-6 py-4 border-t bg-gray-50 rounded-b-xl"><button onclick="Modal.close()" class="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg transition">' + cancelText + '</button><button id="modal-confirm" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-indigo-700 transition">' + confirmText + '</button></div></div></div>';
+            
+            setTimeout(() => {
+                document.getElementById('modal-overlay').classList.remove('opacity-0');
+                const contentEl = document.getElementById('modal-content');
+                contentEl.classList.remove('scale-95', 'opacity-0');
+                contentEl.classList.add('scale-100', 'opacity-100');
+            }, 10);
+            
+            document.getElementById('modal-overlay').addEventListener('click', (e) => {
+                if (e.target.id === 'modal-overlay') this.close();
+            });
+            
+            document.getElementById('modal-confirm').addEventListener('click', async () => {
+                if (onConfirm) {
+                    const result = await onConfirm();
+                    if (result !== false) this.close();
+                } else {
+                    this.close();
+                }
+            });
+        },
+        
+        close() {
+            const overlay = document.getElementById('modal-overlay');
+            const content = document.getElementById('modal-content');
+            if (overlay && content) {
+                content.classList.remove('scale-100', 'opacity-100');
+                content.classList.add('scale-95', 'opacity-0');
+                overlay.classList.add('opacity-0');
+                setTimeout(() => {
+                    document.getElementById('modal-container').innerHTML = '';
+                }, 200);
+            }
+        }
+    };
+
+    const ConfirmDialog = {
+        show(title, message, onConfirm) {
+            Modal.show(title, '<p class="text-gray-600">' + message + '</p>', onConfirm, '确认', '取消');
+        }
+    };
+
+    function Badge(text, type) {
+        type = type || 'default';
+        const colors = {
+            default: 'bg-gray-100 text-gray-700',
+            success: 'bg-green-100 text-green-700',
+            error: 'bg-red-100 text-red-700',
+            warning: 'bg-yellow-100 text-yellow-700',
+            info: 'bg-blue-100 text-blue-700',
+            primary: 'bg-indigo-100 text-indigo-700',
+            purple: 'bg-purple-100 text-purple-700'
+        };
+        return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ' + colors[type] + '">' + text + '</span>';
+    }
+
+    function StatusBadge(status) {
+        const statusMap = {
+            initializing: { label: '初始化中', color: 'default' },
+            waiting_data: { label: '等待数据', color: 'warning' },
+            training: { label: '训练中', color: 'info', blink: true },
+            online: { label: '已上线', color: 'success' },
+            offline: { label: '已下线', color: 'error' },
+            pending: { label: '等待中', color: 'default' },
+            queued: { label: '排队中', color: 'default' },
+            running: { label: '运行中', color: 'info', blink: true },
+            succeeded: { label: '成功', color: 'success' },
+            failed: { label: '失败', color: 'error' },
+            cancelled: { label: '已取消', color: 'warning' },
+            active: { label: '启用', color: 'success' },
+            revoked: { label: '已吊销', color: 'error' }
+        };
+        const s = statusMap[status] || { label: status, color: 'default' };
+        const blinkClass = s.blink ? 'blink' : '';
+        const badgeHtml = Badge('', s.color);
+        const colorClass = badgeHtml.match(/class="([^"]+)"/)[1];
+        return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ' + colorClass + ' ' + blinkClass + '">' + s.label + '</span>';
+    }
+
+    function Spinner(size) {
+        size = size || 'md';
+        const sizes = { sm: 'w-4 h-4', md: 'w-6 h-6', lg: 'w-8 h-8' };
+        return '<div class="' + sizes[size] + ' border-2 border-gray-200 border-t-primary rounded-full animate-spin"></div>';
+    }
+
+    function EmptyState(icon, message) {
+        icon = icon || 'fa-inbox';
+        message = message || '暂无数据';
+        return '<div class="flex flex-col items-center justify-center py-12 text-gray-400"><i class="fas ' + icon + ' text-5xl mb-4"></i><p>' + message + '</p></div>';
+    }
+
+    function Pagination(current, total, pageSize, onChange) {
+        const totalPages = Math.ceil(total / pageSize);
+        if (totalPages <= 1) return '';
+        
+        let pages = [];
+        for (let i = 1; i <= totalPages; i++) {
+            if (i === 1 || i === totalPages || (i >= current - 2 && i <= current + 2)) {
+                pages.push(i);
+            } else if (pages[pages.length - 1] !== '...') {
+                pages.push('...');
+            }
+        }
+        
+        let pagesHtml = pages.map(p => {
+            if (p === '...') return '<span class="px-2 text-gray-400">...</span>';
+            const activeClass = p === current ? 'bg-primary text-white' : 'hover:bg-gray-100';
+            return '<button onclick="' + onChange + '(' + p + ')" class="px-3 py-1 rounded ' + activeClass + '">' + p + '</button>';
+        }).join('');
+        
+        return '<div class="flex items-center justify-between px-4 py-3 border-t"><div class="text-sm text-gray-500">共 ' + total + ' 条记录</div><div class="flex items-center gap-1"><button onclick="' + onChange + '(' + (current - 1) + ')" class="px-3 py-1 rounded border ' + (current === 1 ? 'text-gray-300 cursor-not-allowed' : 'hover:bg-gray-100') + '" ' + (current === 1 ? 'disabled' : '') + '><i class="fas fa-chevron-left text-xs"></i></button>' + pagesHtml + '<button onclick="' + onChange + '(' + (current + 1) + ')" class="px-3 py-1 rounded border ' + (current === totalPages ? 'text-gray-300 cursor-not-allowed' : 'hover:bg-gray-100') + '" ' + (current === totalPages ? 'disabled' : '') + '><i class="fas fa-chevron-right text-xs"></i></button></div></div>';
+    }
+
+    const navItems = [
+        { key: 'dashboard', label: '仪表盘', icon: 'fa-chart-line' },
+        { key: 'scenes', label: '场景管理', icon: 'fa-film' },
+        { key: 'items', label: '物品管理', icon: 'fa-box' },
+        { key: 'users', label: 'C端用户', icon: 'fa-users' },
+        { key: 'behaviors', label: '行为数据', icon: 'fa-chart-bar' },
+        { key: 'training', label: '模型训练', icon: 'fa-brain' },
+        { key: 'recommend-test', label: '推荐测试', icon: 'fa-bullseye' },
+        { key: 'api-keys', label: 'API密钥', icon: 'fa-key' },
+        { key: 'usage', label: '用量统计', icon: 'fa-tachometer-alt' },
+        { key: 'settings', label: '账户设置', icon: 'fa-cog' }
+    ];
+
+    const breadcrumbMap = {
+        'dashboard': '仪表盘',
+        'scenes': '场景管理',
+        'items': '物品管理',
+        'users': 'C端用户',
+        'behaviors': '行为数据',
+        'training': '模型训练',
+        'recommend-test': '推荐测试',
+        'api-keys': 'API密钥',
+        'usage': '用量统计',
+        'settings': '账户设置'
+    };
+
+    let sidebarCollapsed = false;
+    let scenesData = [];
+
+    function render() {
+        const app = document.getElementById('app');
+        
+        if (!Store.isAuthenticated()) {
+            app.innerHTML = renderAuthPage();
+            initAuthPage();
+        } else {
+            const hash = window.location.hash.slice(1) || '/dashboard';
+            app.innerHTML = renderMainLayout(hash);
+            initMainLayout();
+            renderPage(hash);
+        }
+    }
+
+    function renderAuthPage() {
+        return '<div class="min-h-screen flex"><div class="hidden lg:flex lg:w-1/2 bg-gradient-to-br from-indigo-600 to-purple-700 items-center justify-center p-12"><div class="text-white max-w-md"><div class="flex items-center gap-3 mb-8"><div class="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center"><i class="fas fa-magic text-2xl"></i></div><span class="text-2xl font-bold">RecSaaS</span></div><h1 class="text-4xl font-bold mb-6">通用推荐系统平台</h1><p class="text-white/80 text-lg mb-8">一站式推荐系统解决方案，支持电商、新闻、短视频等多场景个性化推荐。快速接入，智能推荐，提升用户体验和转化率。</p><div class="space-y-4"><div class="flex items-center gap-3"><div class="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center"><i class="fas fa-check"></i></div><span>多路召回 + 深度学习精排</span></div><div class="flex items-center gap-3"><div class="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center"><i class="fas fa-check"></i></div><span>多租户隔离，数据安全可靠</span></div><div class="flex items-center gap-3"><div class="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center"><i class="fas fa-check"></i></div><span>实时行为反馈，模型持续优化</span></div></div></div></div><div class="w-full lg:w-1/2 flex items-center justify-center p-8"><div class="w-full max-w-md"><div class="lg:hidden flex items-center gap-3 mb-8 justify-center"><div class="w-10 h-10 bg-primary rounded-xl flex items-center justify-center text-white"><i class="fas fa-magic text-xl"></i></div><span class="text-2xl font-bold text-primary">RecSaaS</span></div><div class="bg-white rounded-2xl shadow-xl p-8"><div class="flex border-b mb-6"><button id="tab-login" class="flex-1 py-3 text-center font-medium border-b-2 border-primary text-primary" onclick="switchAuthTab(\'login\')">登录</button><button id="tab-register" class="flex-1 py-3 text-center font-medium border-b-2 border-transparent text-gray-500" onclick="switchAuthTab(\'register\')">注册</button></div><div id="form-login"><form onsubmit="handleLogin(event)"><div class="mb-4"><label class="block text-sm font-medium text-gray-700 mb-2">邮箱</label><input type="email" id="login-email" required class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition" placeholder="请输入邮箱"></div><div class="mb-6"><label class="block text-sm font-medium text-gray-700 mb-2">密码</label><input type="password" id="login-password" required class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition" placeholder="请输入密码"></div><button type="submit" id="login-btn" class="w-full py-3 bg-primary text-white rounded-lg font-medium hover:bg-indigo-700 transition flex items-center justify-center gap-2"><span>登录</span></button></form></div><div id="form-register" class="hidden"><form onsubmit="handleRegister(event)"><div class="mb-4"><label class="block text-sm font-medium text-gray-700 mb-2">邮箱</label><input type="email" id="register-email" required class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition" placeholder="请输入邮箱"></div><div class="mb-4"><label class="block text-sm font-medium text-gray-700 mb-2">密码</label><input type="password" id="register-password" required minlength="8" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition" placeholder="至少8位，包含字母和数字"></div><div class="mb-6"><label class="block text-sm font-medium text-gray-700 mb-2">租户名称</label><input type="text" id="register-tenant" required class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition" placeholder="请输入您的企业/团队名称"></div><button type="submit" id="register-btn" class="w-full py-3 bg-primary text-white rounded-lg font-medium hover:bg-indigo-700 transition flex items-center justify-center gap-2"><span>注册</span></button></form></div></div></div></div></div>';
+    }
+
+    function switchAuthTab(tab) {
+        const loginTab = document.getElementById('tab-login');
+        const registerTab = document.getElementById('tab-register');
+        const loginForm = document.getElementById('form-login');
+        const registerForm = document.getElementById('form-register');
+        
+        if (tab === 'login') {
+            loginTab.classList.add('border-primary', 'text-primary');
+            loginTab.classList.remove('border-transparent', 'text-gray-500');
+            registerTab.classList.remove('border-primary', 'text-primary');
+            registerTab.classList.add('border-transparent', 'text-gray-500');
+            loginForm.classList.remove('hidden');
+            registerForm.classList.add('hidden');
+        } else {
+            registerTab.classList.add('border-primary', 'text-primary');
+            registerTab.classList.remove('border-transparent', 'text-gray-500');
+            loginTab.classList.remove('border-primary', 'text-primary');
+            loginTab.classList.add('border-transparent', 'text-gray-500');
+            registerForm.classList.remove('hidden');
+            loginForm.classList.add('hidden');
+        }
+    }
+
+    async function handleLogin(e) {
+        e.preventDefault();
+        const btn = document.getElementById('login-btn');
+        const email = document.getElementById('login-email').value;
+        const password = document.getElementById('login-password').value;
+        
+        btn.disabled = true;
+        btn.innerHTML = Spinner('sm') + ' <span>登录中...</span>';
+        
+        const result = await API.post('/auth/login', { email, password });
+        
+        if (result && result.access_token) {
+            Store.setToken(result.access_token);
+            const me = await API.get('/auth/me');
+            if (me) {
+                Store.setUser(me);
+                Toast.success('登录成功');
+                window.location.hash = '#/dashboard';
+            }
+        }
+        
+        btn.disabled = false;
+        btn.innerHTML = '<span>登录</span>';
+    }
+
+    async function handleRegister(e) {
+        e.preventDefault();
+        const btn = document.getElementById('register-btn');
+        const email = document.getElementById('register-email').value;
+        const password = document.getElementById('register-password').value;
+        const tenantName = document.getElementById('register-tenant').value;
+        
+        if (!/(?=.*[a-zA-Z])(?=.*\d)/.test(password)) {
+            Toast.error('密码必须包含字母和数字');
+            return;
+        }
+        
+        btn.disabled = true;
+        btn.innerHTML = Spinner('sm') + ' <span>注册中...</span>';
+        
+        const result = await API.post('/auth/register', { email, password, tenant_name: tenantName });
+        
+        if (result && result.access_token) {
+            Store.setToken(result.access_token);
+            Store.setUser(result.user);
+            Toast.success('注册成功，已自动登录');
+            window.location.hash = '#/dashboard';
+        }
+        
+        btn.disabled = false;
+        btn.innerHTML = '<span>注册</span>';
+    }
+
+    function initAuthPage() {
+        window.switchAuthTab = switchAuthTab;
+        window.handleLogin = handleLogin;
+        window.handleRegister = handleRegister;
+    }
+
+    function renderMainLayout(hash) {
+        const user = Store.getUser();
+        const route = hash.split('/')[1] || 'dashboard';
+        const breadcrumb = breadcrumbMap[route] || '仪表盘';
+        
+        let navHtml = navItems.map(item => {
+            const activeClass = route === item.key ? 'bg-primary text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white';
+            return '<a href="#/' + item.key + '" class="flex items-center gap-3 px-4 py-3 mx-2 rounded-lg transition ' + activeClass + '" title="' + item.label + '"><i class="fas ' + item.icon + ' w-5 text-center flex-shrink-0"></i><span class="sidebar-text">' + item.label + '</span></a>';
+        }).join('');
+        
+        return '<div class="min-h-screen flex"><aside id="sidebar" class="bg-sidebar text-white w-64 flex-shrink-0 flex flex-col transition-all duration-300 fixed h-full z-30"><div class="p-4 flex items-center gap-3 border-b border-slate-700/50"><div class="w-10 h-10 bg-primary rounded-xl flex items-center justify-center flex-shrink-0"><i class="fas fa-magic text-lg"></i></div><span class="text-xl font-bold sidebar-text">RecSaaS</span></div><nav class="flex-1 py-4 overflow-y-auto scrollbar-thin">' + navHtml + '</nav><div class="p-4 border-t border-slate-700/50"><div class="flex items-center gap-3 mb-3"><div class="w-9 h-9 bg-primary/20 rounded-full flex items-center justify-center flex-shrink-0"><i class="fas fa-user text-primary"></i></div><div class="sidebar-text overflow-hidden"><div class="text-sm font-medium truncate">' + (user?.email || '') + '</div><div class="text-xs text-slate-400 truncate">' + (user?.tenant_name || '') + '</div></div></div><button onclick="handleLogout()" class="w-full flex items-center gap-3 px-3 py-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition"><i class="fas fa-sign-out-alt w-5 text-center"></i><span class="sidebar-text">退出登录</span></button></div></aside><div id="sidebar-overlay" class="fixed inset-0 bg-black/50 z-20 hidden lg:hidden"></div><div class="flex-1 flex flex-col ml-64 transition-all duration-300" id="main-content-wrapper"><header class="bg-white shadow-sm sticky top-0 z-10"><div class="flex items-center justify-between px-6 py-4"><div class="flex items-center gap-4"><button onclick="toggleSidebar()" class="lg:hidden text-gray-500 hover:text-gray-700"><i class="fas fa-bars text-xl"></i></button><nav class="text-sm text-gray-500" id="breadcrumb"><span class="text-gray-400"><i class="fas fa-home"></i></span><span class="mx-2">/</span><span class="text-gray-800 font-medium">' + breadcrumb + '</span></nav></div><div class="flex items-center gap-4"><select id="scene-selector" onchange="handleSceneChange(this.value)" class="px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none"><option value="">加载场景中...</option></select><div class="w-9 h-9 bg-gray-100 rounded-full flex items-center justify-center text-gray-500 cursor-pointer hover:bg-gray-200 transition"><i class="fas fa-user"></i></div></div></div></header><main id="page-content" class="flex-1 p-6 overflow-auto">' + Spinner('lg') + '</main></div></div>';
+    }
+
+    function toggleSidebar() {
+        const sidebar = document.getElementById('sidebar');
+        const wrapper = document.getElementById('main-content-wrapper');
+        const overlay = document.getElementById('sidebar-overlay');
+        
+        if (window.innerWidth < 1024) {
+            sidebar.classList.toggle('-translate-x-full');
+            overlay.classList.toggle('hidden');
+        } else {
+            sidebarCollapsed = !sidebarCollapsed;
+            if (sidebarCollapsed) {
+                sidebar.classList.remove('w-64');
+                sidebar.classList.add('w-16');
+                wrapper.classList.remove('ml-64');
+                wrapper.classList.add('ml-16');
+                document.querySelectorAll('.sidebar-text').forEach(el => el.classList.add('hidden'));
+            } else {
+                sidebar.classList.add('w-64');
+                sidebar.classList.remove('w-16');
+                wrapper.classList.add('ml-64');
+                wrapper.classList.remove('ml-16');
+                document.querySelectorAll('.sidebar-text').forEach(el => el.classList.remove('hidden'));
+            }
+        }
+    }
+
+    async function loadScenes() {
+        const result = await API.get('/scenes');
+        const selector = document.getElementById('scene-selector');
+        if (result && result.scenes) {
+            scenesData = result.scenes;
+            const currentScene = Store.getCurrentSceneId();
+            selector.innerHTML = scenesData.map(s => '<option value="' + s.id + '" ' + (currentScene == s.id ? 'selected' : '') + '>' + s.name + ' (' + s.slug + ')</option>').join('');
+            if (!currentScene && scenesData.length > 0) {
+                Store.setCurrentSceneId(scenesData[0].id);
+                selector.value = scenesData[0].id;
+            }
+        } else {
+            selector.innerHTML = '<option value="">暂无场景</option>';
+        }
+    }
+
+    function handleSceneChange(value) {
+        Store.setCurrentSceneId(value);
+        const hash = window.location.hash.slice(1) || '/dashboard';
+        renderPage(hash);
+    }
+
+    function handleLogout() {
+        ConfirmDialog.show('退出登录', '确定要退出登录吗？', () => {
+            Store.logout();
+            Toast.info('已退出登录');
+        });
+    }
+
+    function initMainLayout() {
+        window.toggleSidebar = toggleSidebar;
+        window.handleSceneChange = handleSceneChange;
+        window.handleLogout = handleLogout;
+        window.Modal = Modal;
+        loadScenes();
+    }
+
+    async function renderPage(hash) {
+        const content = document.getElementById('page-content');
+        const route = hash.split('/')[1] || 'dashboard';
+        const param = hash.split('/')[2];
+        
+        content.innerHTML = '<div class="flex items-center justify-center py-20">' + Spinner('lg') + '</div>';
+        
+        switch(route) {
+            case 'dashboard':
+                await renderDashboard(content);
+                break;
+            case 'scenes':
+                await renderScenes(content, param);
+                break;
+            case 'items':
+                await renderItems(content);
+                break;
+            case 'users':
+                await renderUsers(content);
+                break;
+            case 'behaviors':
+                await renderBehaviors(content);
+                break;
+            case 'training':
+                await renderTraining(content);
+                break;
+            case 'recommend-test':
+                await renderRecommendTest(content);
+                break;
+            case 'api-keys':
+                await renderApiKeys(content);
+                break;
+            case 'usage':
+                await renderUsage(content);
+                break;
+            case 'settings':
+                await renderSettings(content);
+                break;
+            default:
+                await renderDashboard(content);
+        }
+    }
+
+    async function renderDashboard(container) {
+        const sceneId = Store.getCurrentSceneId();
+        
+        try {
+            const results = await Promise.all([
+                sceneId ? API.get('/scenes/' + sceneId + '/stats') : Promise.resolve(null),
+                sceneId ? API.get('/training/tasks?scene_id=' + sceneId + '&limit=5') : Promise.resolve(null),
+                API.get('/scenes')
+            ]);
+            
+            const stats = results[0] || { item_count: 0, behavior_count: 0 };
+            const tasks = results[1]?.tasks || [];
+            const scenes = results[2]?.scenes || [];
+            
+            let tasksHtml = '';
+            if (tasks.length > 0) {
+                tasksHtml = '<div class="overflow-x-auto"><table class="w-full"><thead class="bg-gray-50"><tr><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">任务ID</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">版本</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">算法</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">状态</th></tr></thead><tbody class="divide-y">';
+                tasks.forEach(t => {
+                    tasksHtml += '<tr class="hover:bg-gray-50"><td class="px-6 py-3 text-sm text-gray-800">#' + t.id + '</td><td class="px-6 py-3 text-sm text-gray-600">v' + (t.version || '-') + '</td><td class="px-6 py-3 text-sm text-gray-600">' + (t.algorithm || '-') + '</td><td class="px-6 py-3">' + StatusBadge(t.status) + '</td></tr>';
+                });
+                tasksHtml += '</tbody></table></div>';
+            } else {
+                tasksHtml = EmptyState('fa-tasks', '暂无训练任务');
+            }
+            
+            let scenesHtml = '';
+            if (scenes.length > 0) {
+                scenesHtml = '<div class="p-4 space-y-3 max-h-80 overflow-y-auto scrollbar-thin">';
+                scenes.forEach(s => {
+                    scenesHtml += '<a href="#/scenes/' + s.id + '" class="block p-4 border border-gray-100 rounded-lg hover:border-primary/30 hover:bg-primary/5 transition"><div class="flex items-center justify-between mb-2"><span class="font-medium text-gray-800">' + s.name + '</span>' + StatusBadge(s.status) + '</div><div class="flex gap-4 text-sm text-gray-500"><span><i class="fas fa-box mr-1"></i>' + (s.item_count || 0) + ' 物品</span><span><i class="fas fa-chart-bar mr-1"></i>' + (s.behavior_count || 0) + ' 行为</span><span><i class="fas fa-code-branch mr-1"></i>v' + (s.model_version || '-') + '</span></div></a>';
+                });
+                scenesHtml += '</div>';
+            } else {
+                scenesHtml = '<div class="p-4">' + EmptyState('fa-film', '暂无场景') + '</div>';
+            }
+            
+            container.innerHTML = '<div class="space-y-6"><div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6"><div class="bg-white rounded-xl shadow-sm p-6"><div class="flex items-center justify-between"><div><p class="text-sm text-gray-500">场景数</p><p class="text-3xl font-bold text-gray-800 mt-1">' + scenes.length + '</p></div><div class="w-12 h-12 bg-indigo-100 rounded-xl flex items-center justify-center"><i class="fas fa-film text-indigo-600 text-xl"></i></div></div></div><div class="bg-white rounded-xl shadow-sm p-6"><div class="flex items-center justify-between"><div><p class="text-sm text-gray-500">物品总数</p><p class="text-3xl font-bold text-gray-800 mt-1">' + (stats.item_count || 0) + '</p></div><div class="w-12 h-12 bg-green-100 rounded-xl flex items-center justify-center"><i class="fas fa-box text-green-600 text-xl"></i></div></div></div><div class="bg-white rounded-xl shadow-sm p-6"><div class="flex items-center justify-between"><div><p class="text-sm text-gray-500">行为总数</p><p class="text-3xl font-bold text-gray-800 mt-1">' + (stats.behavior_count || 0) + '</p></div><div class="w-12 h-12 bg-blue-100 rounded-xl flex items-center justify-center"><i class="fas fa-chart-bar text-blue-600 text-xl"></i></div></div></div><div class="bg-white rounded-xl shadow-sm p-6"><div class="flex items-center justify-between"><div><p class="text-sm text-gray-500">API今日调用</p><p class="text-3xl font-bold text-gray-800 mt-1">-</p></div><div class="w-12 h-12 bg-orange-100 rounded-xl flex items-center justify-center"><i class="fas fa-tachometer-alt text-orange-600 text-xl"></i></div></div></div></div><div class="flex gap-4"><button onclick="window.location.hash=\'#/scenes\'" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-indigo-700 transition flex items-center gap-2"><i class="fas fa-plus"></i> 创建场景</button><button onclick="window.location.hash=\'#/recommend-test\'" class="px-4 py-2 bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 transition flex items-center gap-2"><i class="fas fa-vial"></i> 测试推荐</button></div><div class="grid grid-cols-1 lg:grid-cols-2 gap-6"><div class="bg-white rounded-xl shadow-sm"><div class="px-6 py-4 border-b"><h3 class="font-semibold text-gray-800">最近训练任务</h3></div>' + tasksHtml + '</div><div class="bg-white rounded-xl shadow-sm"><div class="px-6 py-4 border-b"><h3 class="font-semibold text-gray-800">场景状态概览</h3></div>' + scenesHtml + '</div></div></div>';
+        } catch (error) {
+            console.error('Dashboard error:', error);
+            container.innerHTML = '<div class="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">加载仪表盘数据失败</div>';
+        }
+    }
+
+    let scenesPage = 1;
+    
+    async function renderScenes(container, sceneId) {
+        window.renderScenes = () => renderScenes(container, null);
+        
+        if (sceneId) {
+            await renderSceneDetail(container, sceneId);
+            return;
+        }
+        
+        try {
+            const result = await API.get('/scenes');
+            const scenes = result?.scenes || [];
+            
+            let scenesCardsHtml = '';
+            if (scenes.length > 0) {
+                scenesCardsHtml = '<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">';
+                scenes.forEach(s => {
+                    let actionBtn = '';
+                    if (s.status === 'waiting_data' || s.status === 'offline') {
+                        actionBtn = '<button onclick="triggerTraining(' + s.id + ')" class="px-3 py-2 bg-green-500 text-white rounded-lg hover:bg-green-600 transition text-sm"><i class="fas fa-play"></i></button>';
+                    }
+                    scenesCardsHtml += '<div class="bg-white rounded-xl shadow-sm hover:shadow-md transition overflow-hidden"><div class="p-6"><div class="flex items-start justify-between mb-4"><div><h3 class="text-lg font-semibold text-gray-800 mb-1">' + s.name + '</h3><p class="text-sm text-gray-500">' + s.slug + '</p></div>' + StatusBadge(s.status) + '</div><div class="flex items-center gap-2 mb-4">' + Badge(s.scene_type || 'ecommerce', 'primary') + '</div><div class="grid grid-cols-2 gap-4 mb-4 text-sm"><div class="bg-gray-50 rounded-lg p-3"><p class="text-gray-500">物品数</p><p class="text-lg font-semibold text-gray-800">' + (s.item_count || 0) + '</p></div><div class="bg-gray-50 rounded-lg p-3"><p class="text-gray-500">行为数</p><p class="text-lg font-semibold text-gray-800">' + (s.behavior_count || 0) + '</p></div></div><p class="text-xs text-gray-400 mb-4">创建于 ' + (s.created_at ? new Date(s.created_at).toLocaleDateString() : '-') + '</p><div class="flex gap-2"><a href="#/scenes/' + s.id + '" class="flex-1 px-3 py-2 text-center text-primary border border-primary/30 rounded-lg hover:bg-primary/5 transition text-sm">详情</a>' + actionBtn + '<button onclick="deleteScene(' + s.id + ', \'' + s.name + '\')" class="px-3 py-2 text-red-500 border border-red-200 rounded-lg hover:bg-red-50 transition text-sm"><i class="fas fa-trash"></i></button></div></div></div>';
+                });
+                scenesCardsHtml += '</div>';
+            } else {
+                scenesCardsHtml = '<div class="col-span-full">' + EmptyState('fa-film', '暂无场景，点击右上角创建第一个场景') + '</div>';
+            }
+            
+            container.innerHTML = '<div class="space-y-6"><div class="flex items-center justify-between"><h2 class="text-2xl font-bold text-gray-800">场景管理</h2><button onclick="showCreateSceneModal()" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-indigo-700 transition flex items-center gap-2"><i class="fas fa-plus"></i> 新建场景</button></div>' + scenesCardsHtml + '</div>';
+        } catch (error) {
+            console.error('Scenes error:', error);
+            container.innerHTML = '<div class="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">加载场景列表失败</div>';
+        }
+    }
+
+    async function renderSceneDetail(container, sceneId) {
+        try {
+            const scene = await API.get('/scenes/' + sceneId);
+            if (!scene) {
+                window.location.hash = '#/scenes';
+                return;
+            }
+            
+            container.innerHTML = '<div class="space-y-6"><div class="flex items-center gap-4"><a href="#/scenes" class="text-gray-500 hover:text-gray-700"><i class="fas fa-arrow-left text-xl"></i></a><h2 class="text-2xl font-bold text-gray-800">' + scene.name + '</h2>' + StatusBadge(scene.status) + '</div><div class="bg-white rounded-xl shadow-sm p-6"><h3 class="font-semibold text-gray-800 mb-4">基本信息</h3><div class="grid grid-cols-2 gap-6"><div><label class="text-sm text-gray-500">场景标识</label><p class="text-gray-800 font-medium">' + scene.slug + '</p></div><div><label class="text-sm text-gray-500">场景类型</label><p class="text-gray-800 font-medium">' + (scene.scene_type || 'ecommerce') + '</p></div><div><label class="text-sm text-gray-500">物品数量</label><p class="text-gray-800 font-medium">' + (scene.item_count || 0) + '</p></div><div><label class="text-sm text-gray-500">行为数量</label><p class="text-gray-800 font-medium">' + (scene.behavior_count || 0) + '</p></div><div><label class="text-sm text-gray-500">模型版本</label><p class="text-gray-800 font-medium">v' + (scene.model_version || '-') + '</p></div><div><label class="text-sm text-gray-500">创建时间</label><p class="text-gray-800 font-medium">' + (scene.created_at ? new Date(scene.created_at).toLocaleString() : '-') + '</p></div></div></div><div class="flex gap-4"><button onclick="window.location.hash=\'#/items\'" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-indigo-700 transition flex items-center gap-2"><i class="fas fa-box"></i> 管理物品</button><button onclick="window.location.hash=\'#/training\'" class="px-4 py-2 bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 transition flex items-center gap-2"><i class="fas fa-brain"></i> 模型训练</button><button onclick="window.location.hash=\'#/recommend-test\'" class="px-4 py-2 bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 transition flex items-center gap-2"><i class="fas fa-vial"></i> 测试推荐</button></div></div>';
+        } catch (error) {
+            console.error('Scene detail error:', error);
+            container.innerHTML = '<div class="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">加载场景详情失败</div>';
+        }
+    }
+
+    function showCreateSceneModal() {
+        Modal.show('新建场景', '<form id="create-scene-form" class="space-y-4"><div><label class="block text-sm font-medium text-gray-700 mb-2">场景名称</label><input type="text" id="scene-name" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none" placeholder="如：电商商品推荐"></div><div><label class="block text-sm font-medium text-gray-700 mb-2">场景标识 (slug)</label><input type="text" id="scene-slug" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none" placeholder="如：ecommerce_shop"></div><div><label class="block text-sm font-medium text-gray-700 mb-2">场景类型</label><select id="scene-type" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none"><option value="ecommerce">电商</option><option value="news">新闻</option><option value="video">短视频</option></select></div><div><label class="block text-sm font-medium text-gray-700 mb-2">描述</label><textarea id="scene-desc" rows="3" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none" placeholder="场景描述（选填）"></textarea></div></form>', async () => {
+            const name = document.getElementById('scene-name').value;
+            const slug = document.getElementById('scene-slug').value;
+            const type = document.getElementById('scene-type').value;
+            const desc = document.getElementById('scene-desc').value;
+            
+            if (!name || !slug) {
+                Toast.error('请填写必填字段');
+                return false;
+            }
+            
+            const result = await API.post('/scenes', { name, slug, scene_type: type, description: desc });
+            if (result) {
+                Toast.success('场景创建成功');
+                await loadScenes();
+                window.renderScenes();
+            }
+            return !!result;
+        }, '创建');
+    }
+
+    async function triggerTraining(sceneId) {
+        ConfirmDialog.show('触发训练', '确定要开始训练模型吗？训练可能需要一些时间。', async () => {
+            const result = await API.post('/training/train?scene_id=' + sceneId, {});
+            if (result) {
+                Toast.success('训练任务已提交');
+                window.renderScenes();
+            }
+        });
+    }
+
+    async function deleteScene(sceneId, name) {
+        ConfirmDialog.show('删除场景', '确定要删除场景「' + name + '」吗？此操作不可恢复。', async () => {
+            const result = await API.delete('/scenes/' + sceneId);
+            if (result) {
+                Toast.success('场景已删除');
+                await loadScenes();
+                window.renderScenes();
+            }
+        });
+    }
+
+    let itemsPage = 1;
+    const itemsPageSize = 20;
+    let itemsSearch = '';
+    let itemsCategory = '';
+    
+    async function renderItems(container) {
+        window.renderItems = () => renderItems(container);
+        window.changeItemsPage = (page) => { itemsPage = page; renderItems(container); };
+        
+        const sceneId = Store.getCurrentSceneId();
+        if (!sceneId) {
+            container.innerHTML = EmptyState('fa-exclamation-triangle', '请先选择一个场景');
+            return;
+        }
+        
+        try {
+            const scene = scenesData.find(s => s.id == sceneId);
+            const result = await API.get('/items?scene=' + (scene?.slug || '') + '&keyword=' + itemsSearch + '&category=' + itemsCategory + '&limit=' + itemsPageSize + '&offset=' + ((itemsPage - 1) * itemsPageSize));
+            const items = result?.items || [];
+            const total = result?.total || 0;
+            
+            const categories = [...new Set(items.map(i => i.category).filter(Boolean))];
+            
+            let categoriesOptions = '<option value="">全部分类</option>';
+            categories.forEach(c => {
+                categoriesOptions += '<option value="' + c + '" ' + (itemsCategory === c ? 'selected' : '') + '>' + c + '</option>';
+            });
+            
+            let tableHtml = '';
+            if (items.length > 0) {
+                tableHtml = '<div class="overflow-x-auto"><table class="w-full"><thead class="bg-gray-50"><tr><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">物品ID</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">标题</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">分类</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">标签</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">创建时间</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">操作</th></tr></thead><tbody class="divide-y">';
+                items.forEach(item => {
+                    const tagsHtml = (item.tags || []).slice(0, 3).map(t => Badge(t, 'default')).join(' ');
+                    const moreTags = (item.tags || []).length > 3 ? '<span class="text-gray-400">+' + ((item.tags || []).length - 3) + '</span>' : '';
+                    const itemJson = JSON.stringify(item).replace(/"/g, '&quot;');
+                    tableHtml += '<tr class="hover:bg-gray-50"><td class="px-6 py-4 text-sm text-gray-800 font-mono">' + (item.id || item.item_id) + '</td><td class="px-6 py-4 text-sm text-gray-800 max-w-xs truncate">' + (item.title || '-') + '</td><td class="px-6 py-4">' + (item.category ? Badge(item.category, 'info') : '-') + '</td><td class="px-6 py-4 text-sm text-gray-500">' + tagsHtml + moreTags + '</td><td class="px-6 py-4 text-sm text-gray-500">' + (item.created_at ? new Date(item.created_at).toLocaleDateString() : '-') + '</td><td class="px-6 py-4"><div class="flex gap-2"><button onclick="showEditItemModal(' + itemJson + ')" class="text-blue-500 hover:text-blue-700"><i class="fas fa-edit"></i></button><button onclick="deleteItem(' + (item.id || item.item_id) + ')" class="text-red-500 hover:text-red-700"><i class="fas fa-trash"></i></button></div></td></tr>';
+                });
+                tableHtml += '</tbody></table></div>' + Pagination(itemsPage, total, itemsPageSize, 'changeItemsPage');
+            } else {
+                tableHtml = EmptyState('fa-box', '暂无物品数据');
+            }
+            
+            container.innerHTML = '<div class="space-y-6"><div class="flex items-center justify-between"><h2 class="text-2xl font-bold text-gray-800">物品管理</h2><div class="flex gap-3"><button onclick="showImportItemsModal()" class="px-4 py-2 bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 transition flex items-center gap-2"><i class="fas fa-file-import"></i> 批量导入</button><button onclick="showAddItemModal()" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-indigo-700 transition flex items-center gap-2"><i class="fas fa-plus"></i> 添加物品</button></div></div><div class="grid grid-cols-3 gap-6"><div class="bg-white rounded-xl shadow-sm p-6"><p class="text-sm text-gray-500">物品总数</p><p class="text-2xl font-bold text-gray-800 mt-1">' + total + '</p></div><div class="bg-white rounded-xl shadow-sm p-6"><p class="text-sm text-gray-500">分类数</p><p class="text-2xl font-bold text-gray-800 mt-1">' + categories.length + '</p></div><div class="bg-white rounded-xl shadow-sm p-6"><p class="text-sm text-gray-500">近7天新增</p><p class="text-2xl font-bold text-gray-800 mt-1">-</p></div></div><div class="bg-white rounded-xl shadow-sm"><div class="p-4 border-b flex gap-4"><div class="flex-1"><div class="relative"><i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i><input type="text" id="items-search" value="' + itemsSearch + '" placeholder="搜索物品标题..." class="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none" onkeyup="if(event.key===\'Enter\'){itemsSearch=this.value;itemsPage=1;renderItems(document.getElementById(\'page-content\'));}"></div></div><select id="items-category" onchange="itemsCategory=this.value;itemsPage=1;renderItems(document.getElementById(\'page-content\'));" class="px-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none">' + categoriesOptions + '</select></div>' + tableHtml + '</div></div>';
+        } catch (error) {
+            console.error('Items error:', error);
+            container.innerHTML = '<div class="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">加载物品列表失败</div>';
+        }
+    }
+
+    function showAddItemModal() {
+        const sceneId = Store.getCurrentSceneId();
+        const scene = scenesData.find(s => s.id == sceneId);
+        Modal.show('添加物品', '<form id="add-item-form" class="space-y-4"><div><label class="block text-sm font-medium text-gray-700 mb-2">物品ID</label><input type="number" id="item-id" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none" placeholder="数字ID"></div><div><label class="block text-sm font-medium text-gray-700 mb-2">标题</label><input type="text" id="item-title" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none" placeholder="物品标题"></div><div><label class="block text-sm font-medium text-gray-700 mb-2">分类</label><input type="text" id="item-category" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none" placeholder="物品分类"></div><div><label class="block text-sm font-medium text-gray-700 mb-2">标签（逗号分隔）</label><input type="text" id="item-tags" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none" placeholder="标签1,标签2,标签3"></div></form>', async () => {
+            const itemId = document.getElementById('item-id').value;
+            const title = document.getElementById('item-title').value;
+            const category = document.getElementById('item-category').value;
+            const tagsStr = document.getElementById('item-tags').value;
+            const tags = tagsStr ? tagsStr.split(',').map(t => t.trim()).filter(Boolean) : [];
+            
+            const result = await API.post('/items', {
+                scene: scene?.slug,
+                item_id: parseInt(itemId),
+                title,
+                category,
+                tags
+            });
+            
+            if (result) {
+                Toast.success('物品添加成功');
+                window.renderItems();
+            }
+            return !!result;
+        }, '添加');
+    }
+
+    function showEditItemModal(item) {
+        Modal.show('编辑物品', '<form id="edit-item-form" class="space-y-4"><div><label class="block text-sm font-medium text-gray-700 mb-2">标题</label><input type="text" id="edit-item-title" value="' + (item.title || '') + '" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none"></div><div><label class="block text-sm font-medium text-gray-700 mb-2">分类</label><input type="text" id="edit-item-category" value="' + (item.category || '') + '" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none"></div></form>', async () => {
+            const title = document.getElementById('edit-item-title').value;
+            const category = document.getElementById('edit-item-category').value;
+            
+            const sceneId = Store.getCurrentSceneId();
+            const scene = scenesData.find(s => s.id == sceneId);
+            const result = await API.put('/items/' + (scene?.slug) + '/' + (item.id || item.item_id), { title, category });
+            
+            if (result) {
+                Toast.success('物品更新成功');
+                window.renderItems();
+            }
+            return !!result;
+        }, '保存');
+    }
+
+    function showImportItemsModal() {
+        Modal.show('批量导入物品', '<div class="space-y-4"><div><label class="block text-sm font-medium text-gray-700 mb-2">JSON数组粘贴</label><textarea id="import-items-json" rows="8" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none font-mono text-sm" placeholder=\'[{"item_id": 1, "title": "商品1", "category": "分类1"}, ...]\'></textarea></div><p class="text-sm text-gray-500">或者上传JSON文件</p><input type="file" id="import-items-file" accept=".json" class="w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-primary/10 file:text-primary hover:file:bg-primary/20"></div>', async () => {
+            const jsonText = document.getElementById('import-items-json').value;
+            let items = [];
+            
+            if (jsonText) {
+                try {
+                    items = JSON.parse(jsonText);
+                } catch (e) {
+                    Toast.error('JSON格式错误');
+                    return false;
+                }
+            }
+            
+            const fileInput = document.getElementById('import-items-file');
+            if (fileInput.files.length > 0) {
+                const text = await fileInput.files[0].text();
+                try {
+                    items = JSON.parse(text);
+                } catch (e) {
+                    Toast.error('文件JSON格式错误');
+                    return false;
+                }
+            }
+            
+            if (items.length === 0) {
+                Toast.error('请输入或选择要导入的数据');
+                return false;
+            }
+            
+            const sceneId = Store.getCurrentSceneId();
+            const scene = scenesData.find(s => s.id == sceneId);
+            const result = await API.post('/items/batch', { scene: scene?.slug, items });
+            
+            if (result) {
+                Toast.success('成功导入 ' + items.length + ' 个物品');
+                window.renderItems();
+            }
+            return !!result;
+        }, '导入');
+    }
+
+    async function deleteItem(itemId) {
+        ConfirmDialog.show('删除物品', '确定要删除该物品吗？', async () => {
+            const sceneId = Store.getCurrentSceneId();
+            const scene = scenesData.find(s => s.id == sceneId);
+            const result = await API.delete('/items/' + (scene?.slug) + '/' + itemId);
+            if (result) {
+                Toast.success('物品已删除');
+                window.renderItems();
+            }
+        });
+    }
+
+    let usersPage = 1;
+    const usersPageSize = 20;
+    
+    async function renderUsers(container) {
+        window.changeUsersPage = (page) => { usersPage = page; renderUsers(container); };
+        
+        const sceneId = Store.getCurrentSceneId();
+        if (!sceneId) {
+            container.innerHTML = EmptyState('fa-exclamation-triangle', '请先选择一个场景');
+            return;
+        }
+        
+        try {
+            container.innerHTML = '<div class="space-y-6"><div class="flex items-center justify-between"><h2 class="text-2xl font-bold text-gray-800">C端用户管理</h2><div class="flex gap-3"><button onclick="Toast.info(\'功能开发中\')" class="px-4 py-2 bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 transition flex items-center gap-2"><i class="fas fa-file-import"></i> 批量导入</button><button onclick="Toast.info(\'功能开发中\')" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-indigo-700 transition flex items-center gap-2"><i class="fas fa-plus"></i> 添加用户</button></div></div><div class="grid grid-cols-2 gap-6"><div class="bg-white rounded-xl shadow-sm p-6"><p class="text-sm text-gray-500">用户总数</p><p class="text-2xl font-bold text-gray-800 mt-1">-</p></div><div class="bg-white rounded-xl shadow-sm p-6"><p class="text-sm text-gray-500">活跃用户</p><p class="text-2xl font-bold text-gray-800 mt-1">-</p></div></div><div class="bg-white rounded-xl shadow-sm">' + EmptyState('fa-users', '用户数据将在有行为上报后自动生成') + '</div></div>';
+        } catch (error) {
+            console.error('Users error:', error);
+            container.innerHTML = '<div class="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">加载用户列表失败</div>';
+        }
+    }
+
+    let behaviorsPage = 1;
+    const behaviorsPageSize = 20;
+    let behaviorTypeFilter = '';
+    
+    async function renderBehaviors(container) {
+        window.changeBehaviorsPage = (page) => { behaviorsPage = page; renderBehaviors(container); };
+        window.renderBehaviors = () => renderBehaviors(container);
+        
+        const sceneId = Store.getCurrentSceneId();
+        if (!sceneId) {
+            container.innerHTML = EmptyState('fa-exclamation-triangle', '请先选择一个场景');
+            return;
+        }
+        
+        try {
+            const scene = scenesData.find(s => s.id == sceneId);
+            const results = await Promise.all([
+                API.get('/behaviors/stats?scene_id=' + sceneId),
+                API.get('/behaviors?scene_id=' + sceneId + '&action=' + behaviorTypeFilter + '&limit=' + behaviorsPageSize + '&offset=' + ((behaviorsPage - 1) * behaviorsPageSize))
+            ]);
+            
+            const stats = results[0] || {};
+            const logs = results[1]?.behaviors || [];
+            const total = results[1]?.total || 0;
+            const typeCounts = stats?.type_counts || {};
+            
+            const typeColors = {
+                view: 'info',
+                click: 'primary',
+                like: 'success',
+                purchase: 'warning',
+                add_to_cart: 'purple',
+                share: 'default',
+                comment: 'default'
+            };
+            
+            let typeButtonsHtml = '';
+            if (Object.keys(typeCounts).length > 0) {
+                Object.entries(typeCounts).forEach(([type, count]) => {
+                    const activeClass = behaviorTypeFilter === type ? 'bg-primary text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200';
+                    typeButtonsHtml += '<button onclick="behaviorTypeFilter=\'' + (behaviorTypeFilter === type ? '' : type) + '\';behaviorsPage=1;renderBehaviors(document.getElementById(\'page-content\'));" class="px-4 py-2 rounded-lg flex items-center gap-2 transition ' + activeClass + '">' + Badge(type, typeColors[type] || 'default') + '<span class="font-medium">' + count + '</span></button>';
+                });
+                if (behaviorTypeFilter) {
+                    typeButtonsHtml += '<button onclick="behaviorTypeFilter=\'\';behaviorsPage=1;renderBehaviors(document.getElementById(\'page-content\'));" class="px-3 py-2 text-gray-500 hover:text-gray-700"><i class="fas fa-times"></i> 清除筛选</button>';
+                }
+            } else {
+                typeButtonsHtml = '<p class="text-gray-400">暂无数据</p>';
+            }
+            
+            let tableHtml = '';
+            if (logs.length > 0) {
+                tableHtml = '<div class="overflow-x-auto"><table class="w-full"><thead class="bg-gray-50"><tr><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">用户ID</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">物品ID</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">行为类型</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">时间</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">权重</th></tr></thead><tbody class="divide-y">';
+                logs.forEach(log => {
+                    tableHtml += '<tr class="hover:bg-gray-50"><td class="px-6 py-4 text-sm text-gray-800 font-mono">' + log.user_id + '</td><td class="px-6 py-4 text-sm text-gray-800 font-mono">' + log.item_id + '</td><td class="px-6 py-4">' + Badge(log.action, typeColors[log.action] || 'default') + '</td><td class="px-6 py-4 text-sm text-gray-500">' + (log.timestamp ? new Date(log.timestamp).toLocaleString() : '-') + '</td><td class="px-6 py-4 text-sm text-gray-600">' + (log.weight || 1.0) + '</td></tr>';
+                });
+                tableHtml += '</tbody></table></div>' + Pagination(behaviorsPage, total, behaviorsPageSize, 'changeBehaviorsPage');
+            } else {
+                tableHtml = EmptyState('fa-chart-bar', '暂无行为数据');
+            }
+            
+            container.innerHTML = '<div class="space-y-6"><div class="flex items-center justify-between"><h2 class="text-2xl font-bold text-gray-800">行为数据</h2><button onclick="showReportBehaviorModal()" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-indigo-700 transition flex items-center gap-2"><i class="fas fa-paper-plane"></i> 上报测试行为</button></div><div class="grid grid-cols-2 lg:grid-cols-4 gap-6"><div class="bg-white rounded-xl shadow-sm p-6"><p class="text-sm text-gray-500">总行为数</p><p class="text-2xl font-bold text-gray-800 mt-1">' + (stats.total_count || 0) + '</p></div><div class="bg-white rounded-xl shadow-sm p-6"><p class="text-sm text-gray-500">今日上报</p><p class="text-2xl font-bold text-gray-800 mt-1">' + (stats.today_count || 0) + '</p></div></div><div class="bg-white rounded-xl shadow-sm p-6"><h3 class="font-semibold text-gray-800 mb-4">行为类型分布</h3><div class="flex flex-wrap gap-3">' + typeButtonsHtml + '</div></div><div class="bg-white rounded-xl shadow-sm"><div class="px-6 py-4 border-b"><h3 class="font-semibold text-gray-800">行为日志</h3></div>' + tableHtml + '</div></div>';
+        } catch (error) {
+            console.error('Behaviors error:', error);
+            container.innerHTML = '<div class="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">加载行为数据失败</div>';
+        }
+    }
+
+    function showReportBehaviorModal() {
+        const sceneId = Store.getCurrentSceneId();
+        const scene = scenesData.find(s => s.id == sceneId);
+        Modal.show('上报测试行为', '<form id="report-behavior-form" class="space-y-4"><div><label class="block text-sm font-medium text-gray-700 mb-2">用户ID</label><input type="text" id="behavior-user-id" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none" placeholder="user_123"></div><div><label class="block text-sm font-medium text-gray-700 mb-2">物品ID</label><input type="number" id="behavior-item-id" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none" placeholder="1"></div><div><label class="block text-sm font-medium text-gray-700 mb-2">行为类型</label><select id="behavior-action" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none"><option value="click">点击 (click)</option><option value="view">浏览 (view)</option><option value="like">点赞 (like)</option><option value="add_to_cart">加购 (add_to_cart)</option><option value="purchase">购买 (purchase)</option></select></div></form>', async () => {
+            const userId = document.getElementById('behavior-user-id').value;
+            const itemId = document.getElementById('behavior-item-id').value;
+            const action = document.getElementById('behavior-action').value;
+            
+            const result = await API.post('/feedback', {
+                user_id: userId,
+                item_id: parseInt(itemId),
+                scene: scene?.slug || 'ecommerce',
+                action
+            });
+            
+            if (result) {
+                Toast.success('行为上报成功');
+                if (window.renderBehaviors) window.renderBehaviors(document.getElementById('page-content'));
+            }
+            return !!result;
+        }, '上报');
+    }
+
+    let trainingPage = 1;
+    const trainingPageSize = 10;
+    
+    async function renderTraining(container) {
+        window.changeTrainingPage = (page) => { trainingPage = page; renderTraining(container); };
+        
+        const sceneId = Store.getCurrentSceneId();
+        if (!sceneId) {
+            container.innerHTML = EmptyState('fa-exclamation-triangle', '请先选择一个场景');
+            return;
+        }
+        
+        try {
+            const results = await Promise.all([
+                API.get('/training/tasks?scene_id=' + sceneId + '&limit=' + trainingPageSize + '&offset=' + ((trainingPage - 1) * trainingPageSize)),
+                API.get('/training/versions?scene_id=' + sceneId)
+            ]);
+            
+            const tasks = results[0]?.tasks || [];
+            const total = results[0]?.total || 0;
+            const versions = results[1]?.versions || [];
+            const hasRunningTask = tasks.some(t => t.status === 'running' || t.status === 'pending' || t.status === 'queued');
+            
+            const runningTaskHtml = hasRunningTask ? '<div class="bg-blue-50 border border-blue-200 rounded-xl p-4"><div class="flex items-center gap-3 mb-2"><div class="blink">' + Spinner('sm') + '</div><span class="font-medium text-blue-800">训练进行中...</span></div><div class="w-full bg-blue-200 rounded-full h-2"><div class="bg-blue-600 h-2 rounded-full progress-bar"></div></div></div>' : '';
+            
+            const algoCards = ['UserCF', 'ItemCF', 'Popular', 'DSSM', 'DeepFM', 'ALS'].map(algo => 
+                '<div class="border border-gray-100 rounded-lg p-3 text-center"><div class="text-lg font-semibold text-gray-800">' + algo + '</div><div class="text-xs text-gray-500 mt-1">召回/排序</div></div>'
+            ).join('');
+            
+            let tasksTableHtml = '';
+            if (tasks.length > 0) {
+                tasksTableHtml = '<div class="overflow-x-auto"><table class="w-full"><thead class="bg-gray-50"><tr><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">任务ID</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">版本</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">算法</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">状态</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">指标</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">开始时间</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">操作</th></tr></thead><tbody class="divide-y">';
+                tasks.forEach(t => {
+                    const metrics = t.metrics ? 'AUC: ' + (t.metrics.auc || '-') + ' NDCG: ' + (t.metrics.ndcg || '-') : '-';
+                    const actionBtn = (t.status === 'running' || t.status === 'pending') 
+                        ? '<button onclick="cancelTraining(' + t.id + ')" class="text-red-500 hover:text-red-700 text-sm">取消</button>'
+                        : '<button onclick="Toast.info(\'日志查看功能开发中\')" class="text-blue-500 hover:text-blue-700 text-sm">日志</button>';
+                    tasksTableHtml += '<tr class="hover:bg-gray-50"><td class="px-6 py-4 text-sm text-gray-800 font-mono">#' + t.id + '</td><td class="px-6 py-4 text-sm text-gray-600">v' + (t.version || '-') + '</td><td class="px-6 py-4 text-sm text-gray-600">' + (t.algorithm || '-') + '</td><td class="px-6 py-4">' + StatusBadge(t.status) + '</td><td class="px-6 py-4 text-sm text-gray-600">' + metrics + '</td><td class="px-6 py-4 text-sm text-gray-500">' + (t.started_at ? new Date(t.started_at).toLocaleString() : '-') + '</td><td class="px-6 py-4">' + actionBtn + '</td></tr>';
+                });
+                tasksTableHtml += '</tbody></table></div>' + Pagination(trainingPage, total, trainingPageSize, 'changeTrainingPage');
+            } else {
+                tasksTableHtml = EmptyState('fa-tasks', '暂无训练任务');
+            }
+            
+            let versionsTableHtml = '';
+            if (versions.length > 0) {
+                versionsTableHtml = '<div class="overflow-x-auto"><table class="w-full"><thead class="bg-gray-50"><tr><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">版本</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">算法</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">AUC</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">NDCG</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">当前版本</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">操作</th></tr></thead><tbody class="divide-y">';
+                versions.forEach(v => {
+                    const currentBadge = v.is_current ? Badge('当前', 'success') : '-';
+                    const actionBtn = !v.is_current ? '<button onclick="activateVersion(' + v.id + ', ' + v.version + ')" class="text-primary hover:text-indigo-700 text-sm">激活</button>' : '-';
+                    versionsTableHtml += '<tr class="hover:bg-gray-50"><td class="px-6 py-4 text-sm text-gray-800 font-medium">v' + v.version + '</td><td class="px-6 py-4 text-sm text-gray-600">' + (v.algorithm || '-') + '</td><td class="px-6 py-4 text-sm text-gray-600">' + (v.metrics?.auc || '-') + '</td><td class="px-6 py-4 text-sm text-gray-600">' + (v.metrics?.ndcg || '-') + '</td><td class="px-6 py-4">' + currentBadge + '</td><td class="px-6 py-4">' + actionBtn + '</td></tr>';
+                });
+                versionsTableHtml += '</tbody></table></div>';
+            } else {
+                versionsTableHtml = EmptyState('fa-code-branch', '暂无模型版本');
+            }
+            
+            container.innerHTML = '<div class="space-y-6"><div class="flex items-center justify-between"><h2 class="text-2xl font-bold text-gray-800">模型训练</h2><button onclick="confirmTraining()" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-indigo-700 transition flex items-center gap-2"><i class="fas fa-play"></i> 触发训练</button></div>' + runningTaskHtml + '<div class="bg-white rounded-xl shadow-sm p-6"><h3 class="font-semibold text-gray-800 mb-4">支持的算法</h3><div class="grid grid-cols-2 md:grid-cols-4 gap-4">' + algoCards + '</div></div><div class="bg-white rounded-xl shadow-sm"><div class="px-6 py-4 border-b"><h3 class="font-semibold text-gray-800">训练任务列表</h3></div>' + tasksTableHtml + '</div><div class="bg-white rounded-xl shadow-sm"><div class="px-6 py-4 border-b"><h3 class="font-semibold text-gray-800">模型版本</h3></div>' + versionsTableHtml + '</div></div>';
+        } catch (error) {
+            console.error('Training error:', error);
+            container.innerHTML = '<div class="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">加载训练数据失败</div>';
+        }
+    }
+
+    function confirmTraining() {
+        ConfirmDialog.show('触发训练', '确定要开始训练模型吗？训练过程可能需要几分钟到几十分钟。', async () => {
+            const sceneId = Store.getCurrentSceneId();
+            const result = await API.post('/training/train?scene_id=' + sceneId, {});
+            if (result) {
+                Toast.success('训练任务已提交');
+                renderTraining(document.getElementById('page-content'));
+            }
+        });
+    }
+
+    async function cancelTraining(taskId) {
+        ConfirmDialog.show('取消训练', '确定要取消该训练任务吗？', async () => {
+            const result = await API.post('/training/tasks/' + taskId + '/cancel', {});
+            if (result) {
+                Toast.success('任务已取消');
+                renderTraining(document.getElementById('page-content'));
+            }
+        });
+    }
+
+    async function activateVersion(versionId, versionNum) {
+        ConfirmDialog.show('激活版本', '确定要激活 v' + versionNum + ' 作为当前版本吗？', async () => {
+            const result = await API.post('/training/versions/' + versionId + '/activate', {});
+            if (result) {
+                Toast.success('版本已激活');
+                renderTraining(document.getElementById('page-content'));
+            }
+        });
+    }
+
+    let recommendTab = 'recommend';
+    
+    async function renderRecommendTest(container) {
+        window.switchRecommendTab = (tab) => { recommendTab = tab; renderRecommendTest(container); };
+        window.copyApiKey = (key) => {
+            navigator.clipboard.writeText(key);
+            Toast.success('已复制到剪贴板');
+        };
+        
+        const sceneId = Store.getCurrentSceneId();
+        if (!sceneId) {
+            container.innerHTML = EmptyState('fa-exclamation-triangle', '请先选择一个场景');
+            return;
+        }
+        
+        try {
+            const keysResult = await API.get('/api-keys');
+            const activeKey = keysResult?.keys?.find(k => k.status === 'active');
+            const scene = scenesData.find(s => s.id == sceneId);
+            
+            const keyDisplay = activeKey ? activeKey.prefix + '...' : '暂无可用密钥';
+            const copyBtn = activeKey ? '<button onclick="copyApiKey(\'' + (activeKey.key || '') + '\')" class="text-gray-400 hover:text-gray-600"><i class="fas fa-copy"></i></button>' : '';
+            
+            container.innerHTML = '<div class="space-y-6"><h2 class="text-2xl font-bold text-gray-800">推荐测试</h2><div class="bg-white rounded-xl shadow-sm p-4 flex items-center gap-4 flex-wrap"><div class="flex items-center gap-2"><span class="text-sm text-gray-500">API Key:</span><code class="bg-gray-100 px-3 py-1 rounded text-sm font-mono">' + keyDisplay + '</code>' + copyBtn + '</div><a href="#/api-keys" class="text-primary text-sm hover:underline">管理密钥</a></div><div class="bg-white rounded-xl shadow-sm"><div class="border-b"><div class="flex"><button onclick="switchRecommendTab(\'recommend\')" class="px-6 py-3 font-medium border-b-2 transition ' + (recommendTab === 'recommend' ? 'border-primary text-primary' : 'border-transparent text-gray-500 hover:text-gray-700') + '">推荐测试</button><button onclick="switchRecommendTab(\'recall\')" class="px-6 py-3 font-medium border-b-2 transition ' + (recommendTab === 'recall' ? 'border-primary text-primary' : 'border-transparent text-gray-500 hover:text-gray-700') + '">召回测试</button><button onclick="switchRecommendTab(\'rank\')" class="px-6 py-3 font-medium border-b-2 transition ' + (recommendTab === 'rank' ? 'border-primary text-primary' : 'border-transparent text-gray-500 hover:text-gray-700') + '">精排测试</button><button onclick="switchRecommendTab(\'feedback\')" class="px-6 py-3 font-medium border-b-2 transition ' + (recommendTab === 'feedback' ? 'border-primary text-primary' : 'border-transparent text-gray-500 hover:text-gray-700') + '">行为反馈</button></div></div><div class="p-6"><div id="recommend-form-container"></div><div id="recommend-result-container" class="mt-6"></div></div></div></div>';
+            
+            const formContainer = document.getElementById('recommend-form-container');
+            renderRecommendForm(formContainer, scene?.slug);
+        } catch (error) {
+            console.error('Recommend test error:', error);
+            container.innerHTML = '<div class="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">加载推荐测试页面失败</div>';
+        }
+    }
+
+    function renderRecommendForm(container, sceneSlug) {
+        window.executeRecommend = async () => {
+            const userId = document.getElementById('test-user-id').value;
+            const topN = parseInt(document.getElementById('test-top-n').value) || 10;
+            const contextStr = document.getElementById('test-context') ? document.getElementById('test-context').value : '';
+            let context = null;
+            if (contextStr) {
+                try {
+                    context = JSON.parse(contextStr);
+                } catch (e) {
+                    Toast.error('上下文JSON格式错误');
+                    return;
+                }
+            }
+            
+            const resultContainer = document.getElementById('recommend-result-container');
+            resultContainer.innerHTML = '<div class="flex items-center justify-center py-10">' + Spinner('lg') + '</div>';
+            
+            const startTime = Date.now();
+            let result;
+            
+            if (recommendTab === 'recommend') {
+                result = await API.post('/recommend', {
+                    user_id: userId,
+                    scene: sceneSlug || 'ecommerce',
+                    top_n: topN,
+                    context
+                });
+            } else if (recommendTab === 'recall') {
+                result = await API.post('/recall', {
+                    user_id: userId,
+                    scene: sceneSlug || 'ecommerce',
+                    top_n: topN
+                });
+            } else if (recommendTab === 'rank') {
+                const itemIdsStr = document.getElementById('rank-item-ids').value;
+                const itemIds = itemIdsStr.split(',').map(id => parseInt(id.trim())).filter(Boolean);
+                result = await API.post('/rank', {
+                    user_id: userId,
+                    scene: sceneSlug || 'ecommerce',
+                    item_ids: itemIds,
+                    context
+                });
+            } else if (recommendTab === 'feedback') {
+                const itemId = document.getElementById('feedback-item-id').value;
+                const action = document.getElementById('feedback-action').value;
+                result = await API.post('/feedback', {
+                    user_id: userId,
+                    item_id: parseInt(itemId),
+                    scene: sceneSlug || 'ecommerce',
+                    action
+                });
+            }
+            
+            const latency = Date.now() - startTime;
+            renderRecommendResult(resultContainer, result, latency, recommendTab);
+        };
+        
+        window.sendFeedbackClick = async (userId, itemId, scene) => {
+            const result = await API.post('/feedback', {
+                user_id: userId,
+                item_id: itemId,
+                scene: scene,
+                action: 'click'
+            });
+            if (result) Toast.success('点击反馈已上报');
+        };
+        
+        if (recommendTab === 'recommend' || recommendTab === 'recall') {
+            let recallCheckboxes = '';
+            if (recommendTab === 'recommend') {
+                recallCheckboxes = '<div><label class="block text-sm font-medium text-gray-700 mb-2">召回方式</label><div class="flex flex-wrap gap-3">' +
+                    ['user_cf', 'item_cf', 'popular', 'dssm'].map(m => 
+                        '<label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" id="recall-' + m + '" checked class="rounded text-primary focus:ring-primary"><span class="text-sm text-gray-700">' + m + '</span></label>'
+                    ).join('') + '</div></div>';
+            }
+            
+            container.innerHTML = '<div class="grid grid-cols-1 md:grid-cols-2 gap-6"><div class="space-y-4"><div><label class="block text-sm font-medium text-gray-700 mb-2">C端用户ID</label><input type="text" id="test-user-id" value="user_001" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none"></div><div><label class="block text-sm font-medium text-gray-700 mb-2">返回数量 (top_n)</label><input type="number" id="test-top-n" value="10" min="1" max="50" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none"></div>' + recallCheckboxes + '</div><div><label class="block text-sm font-medium text-gray-700 mb-2">上下文信息 (JSON)</label><textarea id="test-context" rows="5" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none font-mono text-sm" placeholder=\'{"device": "mobile", "time": "morning"}\'></textarea></div></div><div class="mt-6"><button onclick="executeRecommend()" class="px-6 py-2 bg-primary text-white rounded-lg hover:bg-indigo-700 transition flex items-center gap-2"><i class="fas fa-paper-plane"></i> 获取推荐</button></div>';
+        } else if (recommendTab === 'rank') {
+            container.innerHTML = '<div class="space-y-4"><div><label class="block text-sm font-medium text-gray-700 mb-2">C端用户ID</label><input type="text" id="test-user-id" value="user_001" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none"></div><div><label class="block text-sm font-medium text-gray-700 mb-2">物品ID列表（逗号分隔）</label><input type="text" id="rank-item-ids" value="1,2,3,4,5" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none" placeholder="1,2,3,4,5"></div><div><label class="block text-sm font-medium text-gray-700 mb-2">上下文信息 (JSON)</label><textarea id="test-context" rows="3" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none font-mono text-sm"></textarea></div><button onclick="executeRecommend()" class="px-6 py-2 bg-primary text-white rounded-lg hover:bg-indigo-700 transition flex items-center gap-2"><i class="fas fa-sort-amount-down"></i> 开始精排</button></div>';
+        } else if (recommendTab === 'feedback') {
+            container.innerHTML = '<div class="space-y-4 max-w-md"><div><label class="block text-sm font-medium text-gray-700 mb-2">C端用户ID</label><input type="text" id="test-user-id" value="user_001" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none"></div><div><label class="block text-sm font-medium text-gray-700 mb-2">物品ID</label><input type="number" id="feedback-item-id" value="1" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none"></div><div><label class="block text-sm font-medium text-gray-700 mb-2">行为类型</label><select id="feedback-action" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none"><option value="click">点击</option><option value="view">浏览</option><option value="like">点赞</option><option value="add_to_cart">加购</option><option value="purchase">购买</option></select></div><button onclick="executeRecommend()" class="px-6 py-2 bg-primary text-white rounded-lg hover:bg-indigo-700 transition flex items-center gap-2"><i class="fas fa-paper-plane"></i> 上报反馈</button></div>';
+        }
+    }
+
+    function renderRecommendResult(container, result, latency, tab) {
+        if (!result) {
+            container.innerHTML = '<div class="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">请求失败</div>';
+            return;
+        }
+        
+        if (tab === 'feedback') {
+            container.innerHTML = '<div class="bg-green-50 border border-green-200 rounded-lg p-4 text-green-700 flex items-center gap-3"><i class="fas fa-check-circle text-xl"></i><div><p class="font-medium">反馈上报成功</p><p class="text-sm">请求ID: ' + result.request_id + '</p></div></div>';
+            return;
+        }
+        
+        const items = result.recommendations || result.results || [];
+        
+        let infoHtml = '<div class="flex items-center gap-6 mb-4 text-sm text-gray-500"><span><i class="fas fa-clock mr-1"></i>耗时: ' + latency + 'ms (接口: ' + (result.latency_ms || '-') + 'ms)</span><span><i class="fas fa-ticket-alt mr-1"></i>请求ID: ' + (result.request_id || '-') + '</span>';
+        if (result.recall_count !== undefined) infoHtml += '<span><i class="fas fa-database mr-1"></i>召回: ' + result.recall_count + '</span>';
+        if (result.coldstart_count !== undefined) infoHtml += '<span><i class="fas fa-snowflake mr-1"></i>冷启动: ' + result.coldstart_count + '</span>';
+        infoHtml += '</div>';
+        
+        let tableHtml = '';
+        if (items.length > 0) {
+            tableHtml = '<div class="overflow-x-auto"><table class="w-full"><thead class="bg-gray-50"><tr><th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">排名</th><th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">物品ID</th><th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">标题</th><th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">分数</th>';
+            if (tab === 'recommend') tableHtml += '<th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">召回来源</th>';
+            tableHtml += '<th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">分类</th><th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">操作</th></tr></thead><tbody class="divide-y">';
+            
+            items.forEach((item, idx) => {
+                const rankClass = idx < 3 ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600';
+                const recallCol = tab === 'recommend' ? '<td class="px-4 py-3">' + (item.recall_source ? Badge(item.recall_source, 'info') : '-') + '</td>' : '';
+                tableHtml += '<tr class="hover:bg-gray-50"><td class="px-4 py-3"><span class="inline-flex items-center justify-center w-6 h-6 rounded-full ' + rankClass + ' text-xs font-medium">' + (idx + 1) + '</span></td><td class="px-4 py-3 text-sm font-mono text-gray-800">' + item.item_id + '</td><td class="px-4 py-3 text-sm text-gray-800 max-w-xs truncate">' + (item.title || '-') + '</td><td class="px-4 py-3 text-sm text-gray-600 font-mono">' + (item.score || item.rank_score || 0).toFixed(4) + '</td>' + recallCol + '<td class="px-4 py-3">' + (item.category ? Badge(item.category, 'default') : '-') + '</td><td class="px-4 py-3"><button onclick="sendFeedbackClick(\'' + result.user_id + '\', ' + item.item_id + ', \'' + (item.scene || '') + '\')" class="text-green-500 hover:text-green-700 text-sm"><i class="fas fa-mouse-pointer mr-1"></i>点击</button></td></tr>';
+            });
+            tableHtml += '</tbody></table></div>';
+        } else {
+            tableHtml = EmptyState('fa-inbox', '暂无推荐结果');
+        }
+        
+        container.innerHTML = '<div class="border-t pt-6">' + infoHtml + tableHtml + '</div>';
+    }
+
+    let apiKeysPage = 1;
+    const apiKeysPageSize = 10;
+    
+    async function renderApiKeys(container) {
+        window.changeApiKeysPage = (page) => { apiKeysPage = page; renderApiKeys(container); };
+        
+        try {
+            const result = await API.get('/api-keys');
+            const keys = result?.keys || [];
+            
+            let tableHtml = '';
+            if (keys.length > 0) {
+                tableHtml = '<div class="overflow-x-auto"><table class="w-full"><thead class="bg-gray-50"><tr><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">名称</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">前缀</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">状态</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">创建时间</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">最后使用</th><th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">操作</th></tr></thead><tbody class="divide-y">';
+                keys.forEach(key => {
+                    const actionBtn = key.status === 'active' ? '<button onclick="revokeApiKey(' + key.id + ', \'' + key.name + '\')" class="text-red-500 hover:text-red-700 text-sm">吊销</button>' : '-';
+                    tableHtml += '<tr class="hover:bg-gray-50"><td class="px-6 py-4 text-sm text-gray-800 font-medium">' + key.name + '</td><td class="px-6 py-4 text-sm font-mono text-gray-600">' + key.prefix + '...</td><td class="px-6 py-4">' + StatusBadge(key.status) + '</td><td class="px-6 py-4 text-sm text-gray-500">' + (key.created_at ? new Date(key.created_at).toLocaleString() : '-') + '</td><td class="px-6 py-4 text-sm text-gray-500">' + (key.last_used_at ? new Date(key.last_used_at).toLocaleString() : '-') + '</td><td class="px-6 py-4">' + actionBtn + '</td></tr>';
+                });
+                tableHtml += '</tbody></table></div>';
+            } else {
+                tableHtml = EmptyState('fa-key', '暂无API密钥');
+            }
+            
+            container.innerHTML = '<div class="space-y-6"><div class="flex items-center justify-between"><h2 class="text-2xl font-bold text-gray-800">API密钥</h2><button onclick="showCreateApiKeyModal()" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-indigo-700 transition flex items-center gap-2"><i class="fas fa-plus"></i> 创建新密钥</button></div><div class="bg-white rounded-xl shadow-sm p-6"><div class="flex items-center justify-between mb-2"><span class="text-sm font-medium text-gray-700">今日配额使用</span><span class="text-sm text-gray-500">- / 10000</span></div><div class="w-full bg-gray-200 rounded-full h-2"><div class="bg-primary h-2 rounded-full" style="width: 0%"></div></div></div><div class="bg-white rounded-xl shadow-sm"><div class="px-6 py-4 border-b"><h3 class="font-semibold text-gray-800">密钥列表</h3></div>' + tableHtml + '</div></div>';
+        } catch (error) {
+            console.error('API Keys error:', error);
+            container.innerHTML = '<div class="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">加载API密钥失败</div>';
+        }
+    }
+
+    function showCreateApiKeyModal() {
+        Modal.show('创建新密钥', '<div class="space-y-4"><div class="bg-yellow-50 border border-yellow-200 rounded-lg p-4 text-yellow-800 text-sm"><i class="fas fa-exclamation-triangle mr-2"></i>密钥创建后只会显示一次，请立即复制并妥善保存。</div><div><label class="block text-sm font-medium text-gray-700 mb-2">密钥名称</label><input type="text" id="apikey-name" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none" placeholder="如：生产环境密钥"></div></div>', async () => {
+            const name = document.getElementById('apikey-name').value;
+            if (!name) {
+                Toast.error('请输入密钥名称');
+                return false;
+            }
+            
+            const result = await API.post('/api-keys', { name });
+            if (result && result.key) {
+                Modal.show('密钥创建成功', '<div class="space-y-4"><p class="text-gray-600">请立即复制您的密钥，此信息不会再次显示：</p><div class="bg-gray-100 p-4 rounded-lg font-mono text-sm break-all relative pr-12">' + result.key + '<button onclick="navigator.clipboard.writeText(\'' + result.key + '\');Toast.success(\'已复制\')" class="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"><i class="fas fa-copy"></i></button></div></div>', () => {
+                    renderApiKeys(document.getElementById('page-content'));
+                }, '我已保存');
+                return false;
+            }
+            return !!result;
+        }, '创建');
+    }
+
+    async function revokeApiKey(keyId, name) {
+        ConfirmDialog.show('吊销密钥', '确定要吊销密钥「' + name + '」吗？吊销后该密钥将无法使用。', async () => {
+            const result = await API.delete('/api-keys/' + keyId);
+            if (result) {
+                Toast.success('密钥已吊销');
+                renderApiKeys(document.getElementById('page-content'));
+            }
+        });
+    }
+
+    let usagePeriod = 'today';
+    
+    async function renderUsage(container) {
+        window.switchUsagePeriod = (period) => { usagePeriod = period; renderUsage(container); };
+        
+        try {
+            container.innerHTML = '<div class="space-y-6"><div class="flex items-center justify-between"><h2 class="text-2xl font-bold text-gray-800">用量统计</h2><div class="flex bg-white rounded-lg border p-1"><button onclick="switchUsagePeriod(\'today\')" class="px-4 py-1.5 rounded-md text-sm transition ' + (usagePeriod === 'today' ? 'bg-primary text-white' : 'text-gray-600 hover:bg-gray-100') + '">今日</button><button onclick="switchUsagePeriod(\'week\')" class="px-4 py-1.5 rounded-md text-sm transition ' + (usagePeriod === 'week' ? 'bg-primary text-white' : 'text-gray-600 hover:bg-gray-100') + '">本周</button><button onclick="switchUsagePeriod(\'month\')" class="px-4 py-1.5 rounded-md text-sm transition ' + (usagePeriod === 'month' ? 'bg-primary text-white' : 'text-gray-600 hover:bg-gray-100') + '">本月</button></div></div><div class="grid grid-cols-1 md:grid-cols-3 gap-6"><div class="bg-white rounded-xl shadow-sm p-6"><div class="flex items-center gap-3"><div class="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center"><i class="fas fa-exchange-alt text-blue-600"></i></div><div><p class="text-sm text-gray-500">调用次数</p><p class="text-2xl font-bold text-gray-800">-</p></div></div></div><div class="bg-white rounded-xl shadow-sm p-6"><div class="flex items-center gap-3"><div class="w-10 h-10 bg-green-100 rounded-lg flex items-center justify-center"><i class="fas fa-clock text-green-600"></i></div><div><p class="text-sm text-gray-500">平均响应时间</p><p class="text-2xl font-bold text-gray-800">- ms</p></div></div></div><div class="bg-white rounded-xl shadow-sm p-6"><div class="flex items-center gap-3"><div class="w-10 h-10 bg-red-100 rounded-lg flex items-center justify-center"><i class="fas fa-exclamation-triangle text-red-600"></i></div><div><p class="text-sm text-gray-500">错误率</p><p class="text-2xl font-bold text-gray-800">- %</p></div></div></div></div><div class="bg-white rounded-xl shadow-sm"><div class="px-6 py-4 border-b"><h3 class="font-semibold text-gray-800">按端点统计</h3></div>' + EmptyState('fa-chart-pie', '暂无调用数据') + '</div><div class="bg-white rounded-xl shadow-sm"><div class="px-6 py-4 border-b"><h3 class="font-semibold text-gray-800">调用日志</h3></div>' + EmptyState('fa-list', '暂无调用日志') + '</div></div>';
+        } catch (error) {
+            console.error('Usage error:', error);
+            container.innerHTML = '<div class="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">加载用量统计失败</div>';
+        }
+    }
+
+    async function renderSettings(container) {
+        try {
+            const user = Store.getUser();
+            
+            container.innerHTML = '<div class="space-y-6 max-w-3xl"><h2 class="text-2xl font-bold text-gray-800">账户设置</h2><div class="bg-white rounded-xl shadow-sm p-6"><h3 class="font-semibold text-gray-800 mb-4">基本信息</h3><form id="profile-form" class="space-y-4"><div><label class="block text-sm font-medium text-gray-700 mb-2">邮箱</label><input type="email" value="' + (user?.email || '') + '" disabled class="w-full px-4 py-2 border border-gray-200 rounded-lg bg-gray-50 text-gray-500"></div><div><label class="block text-sm font-medium text-gray-700 mb-2">昵称</label><input type="text" id="profile-nickname" value="' + (user?.nickname || '') + '" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none"></div><div><label class="block text-sm font-medium text-gray-700 mb-2">租户名称</label><input type="text" value="' + (user?.tenant_name || '') + '" disabled class="w-full px-4 py-2 border border-gray-200 rounded-lg bg-gray-50 text-gray-500"></div><button type="submit" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-indigo-700 transition">保存修改</button></form></div><div class="bg-white rounded-xl shadow-sm p-6"><h3 class="font-semibold text-gray-800 mb-4">修改密码</h3><form id="password-form" class="space-y-4"><div><label class="block text-sm font-medium text-gray-700 mb-2">旧密码</label><input type="password" id="old-password" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none"></div><div><label class="block text-sm font-medium text-gray-700 mb-2">新密码</label><input type="password" id="new-password" required minlength="8" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none"></div><div><label class="block text-sm font-medium text-gray-700 mb-2">确认新密码</label><input type="password" id="confirm-password" required minlength="8" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none"></div><button type="submit" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-indigo-700 transition">修改密码</button></form></div><div class="bg-white rounded-xl shadow-sm p-6"><h3 class="font-semibold text-gray-800 mb-4">租户配置</h3><div class="space-y-4"><div class="flex justify-between items-center p-4 bg-gray-50 rounded-lg"><div><p class="font-medium text-gray-800">当前套餐</p><p class="text-sm text-gray-500">免费版</p></div><button class="px-4 py-2 text-primary border border-primary/30 rounded-lg hover:bg-primary/5 transition text-sm">升级套餐</button></div><div><div class="flex justify-between mb-2"><span class="text-sm text-gray-600">日配额使用</span><span class="text-sm text-gray-500">- / 10000</span></div><div class="w-full bg-gray-200 rounded-full h-2"><div class="bg-primary h-2 rounded-full" style="width: 0%"></div></div></div></div></div></div>';
+            
+            document.getElementById('profile-form').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const nickname = document.getElementById('profile-nickname').value;
+                const result = await API.put('/auth/profile', { nickname });
+                if (result) {
+                    const u = Store.getUser();
+                    u.nickname = nickname;
+                    Store.setUser(u);
+                    Toast.success('个人信息已更新');
+                }
+            });
+            
+            document.getElementById('password-form').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const oldPwd = document.getElementById('old-password').value;
+                const newPwd = document.getElementById('new-password').value;
+                const confirmPwd = document.getElementById('confirm-password').value;
+                
+                if (newPwd !== confirmPwd) {
+                    Toast.error('两次输入的新密码不一致');
+                    return;
+                }
+                
+                const result = await API.put('/auth/password', { old_password: oldPwd, new_password: newPwd });
+                if (result) {
+                    Toast.success('密码修改成功');
+                    e.target.reset();
+                }
+            });
+        } catch (error) {
+            console.error('Settings error:', error);
+            container.innerHTML = '<div class="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">加载设置页面失败</div>';
+        }
+    }
+
+    window.addEventListener('hashchange', render);
+    window.addEventListener('load', () => {
+        if (Store.isAuthenticated() && (!window.location.hash || window.location.hash === '#/' || window.location.hash === '')) {
+            window.location.hash = '#/dashboard';
+        } else {
+            render();
+        }
+    });
+    
+    if (Store.isAuthenticated() && (!window.location.hash || window.location.hash === '#/')) {
+        window.location.hash = '#/dashboard';
+    } else {
+        render();
+    }
+    </script>
+</body>
+</html>

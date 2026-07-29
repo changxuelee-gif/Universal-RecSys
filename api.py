@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional
 
 from pathlib import Path
 
-from fastapi import FastAPI, Request, status
+from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -36,6 +36,15 @@ from universal_recsys.utils import (
     load_default_config,
     setup_service_logger,
 )
+
+from saas.auth.router import router as auth_router
+from saas.api.api_keys import router as api_keys_router
+from saas.api.scenes import router as scenes_router
+from saas.api.items import router as items_router
+from saas.api.behaviors import router as behaviors_router
+from saas.api.training import router as training_router
+from saas.api.recommend import router as saas_recommend_router
+from saas.core.middleware import TenantContextMiddleware
 
 service_logger = setup_service_logger()
 logger = get_logger(__name__)
@@ -240,10 +249,52 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.add_middleware(TenantContextMiddleware)
+
+app.include_router(auth_router)
+app.include_router(api_keys_router)
+app.include_router(scenes_router)
+app.include_router(items_router)
+app.include_router(behaviors_router)
+app.include_router(training_router)
+app.include_router(saas_recommend_router)
+
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
+    """HTTPException统一格式处理"""
+    detail = exc.detail
+    if isinstance(detail, dict) and "code" in detail:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"code": detail.get("code", exc.status_code), "message": detail.get("message", str(exc)), "data": None},
+        )
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"code": exc.status_code, "message": str(detail), "data": None},
+    )
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    """全局异常处理器"""
+    if isinstance(exc, HTTPException):
+        return await http_exception_handler(request, exc)
+    logger.error(f"未捕获异常: {str(exc)}", exc_info=True)
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"code": 500, "message": f"服务器内部错误: {str(exc)}", "data": None},
+    )
+
+
 # 挂载静态文件目录
 STATIC_DIR = Path(__file__).parent / "static"
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+SAAS_ADMIN_DIR = STATIC_DIR / "saas-admin"
+if SAAS_ADMIN_DIR.exists():
+    app.mount("/saas-admin/static", StaticFiles(directory=str(SAAS_ADMIN_DIR)), name="saas-admin-static")
 
 
 @app.get("/admin", include_in_schema=False)
@@ -256,6 +307,19 @@ async def admin_page():
     return JSONResponse(
         status_code=status.HTTP_404_NOT_FOUND,
         content={"code": 404, "message": "管理页面文件不存在"}
+    )
+
+
+@app.get("/saas-admin", include_in_schema=False)
+@app.get("/saas-admin/", include_in_schema=False)
+async def saas_admin_page():
+    """SaaS多租户管理后台页面"""
+    saas_admin_html = SAAS_ADMIN_DIR / "index.html"
+    if saas_admin_html.exists():
+        return FileResponse(str(saas_admin_html))
+    return JSONResponse(
+        status_code=status.HTTP_404_NOT_FOUND,
+        content={"code": 404, "message": "SaaS管理后台页面文件不存在"}
     )
 
 

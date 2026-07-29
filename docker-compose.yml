@@ -5,19 +5,27 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: universal-recsys
+    container_name: recsaas-api
     restart: unless-stopped
     ports:
       - "8000:8000"
     volumes:
       - ./data:/app/data
       - ./saved_models:/app/saved_models
+      - ./saas_data:/app/saas_data
       - ./logs:/app/logs
       - ./evaluation_output:/app/evaluation_output
-      - ./configs:/app/configs
+      - ./.env:/app/.env
     environment:
       - TZ=Asia/Shanghai
       - PYTHONUNBUFFERED=1
+      # 可通过环境变量覆盖.env中的配置
+      # - DATABASE_URL=postgresql+asyncpg://user:pass@host:5432/db
+      # - JWT_SECRET_KEY=your-secret-key
+      # - ADMIN_EMAIL=admin@example.com
+      # - ADMIN_PASSWORD=Admin123456
+    env_file:
+      - .env
     deploy:
       resources:
         limits:
@@ -27,7 +35,7 @@ services:
           cpus: '1'
           memory: 2G
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]
       interval: 30s
       timeout: 10s
       retries: 3
