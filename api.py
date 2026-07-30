@@ -44,6 +44,7 @@ from saas.api.items import router as items_router
 from saas.api.behaviors import router as behaviors_router
 from saas.api.training import router as training_router
 from saas.api.recommend import router as saas_recommend_router
+from saas.api.admin import router as admin_router
 from saas.core.middleware import TenantContextMiddleware
 
 service_logger = setup_service_logger()
@@ -216,16 +217,17 @@ recommender = UniversalRecommender(config=config)
 item_store = ItemMetadataStore()
 
 app = FastAPI(
-    title="商业化通用多媒体内容个性化推荐系统 API",
+    title="千寻 (QianXun) - 企业级推荐云平台 API",
     description="""
-## 推荐系统推理服务 API
+## 千寻 (QianXun) 推荐云平台 API
 
-提供电商、新闻、短视频多场景的个性化推荐能力：
+提供电商、新闻、短视频多场景的个性化推荐能力，支持SaaS多租户模式：
 
 ### 功能特性
 - **个性化推荐**：整合多路召回、精排打分、冷启动策略的完整推荐流程
-- **单独召回**：支持指定召回策略或多路融合召回
-- **单独精排**：对给定物品列表进行精排打分
+- **SaaS多租户**：完整的租户隔离、API Key管理、场景管理能力
+- **超级管理员后台**：跨租户数据聚合查询、全局管理
+- **租户管理后台**：租户自助管理物品、场景、用户行为
 - **行为反馈**：记录用户行为，用于模型迭代和冷启动策略更新
 - **健康检查**：服务健康状态和模型加载情况
 - **模型状态**：详细的模型版本、加载时间、状态信息
@@ -235,7 +237,7 @@ app = FastAPI(
 - **news**: 新闻资讯推荐（点击、阅读时长、点赞优化）
 - **video**: 短视频推荐（点击、完播、点赞分享优化）
     """,
-    version="1.0.0",
+    version="2.0.0",
     docs_url="/docs",
     redoc_url="/redoc",
     openapi_url="/openapi.json",
@@ -258,6 +260,7 @@ app.include_router(items_router)
 app.include_router(behaviors_router)
 app.include_router(training_router)
 app.include_router(saas_recommend_router)
+app.include_router(admin_router)
 
 
 @app.exception_handler(HTTPException)
@@ -767,10 +770,11 @@ async def api_model_status(request: Request):
 async def root():
     """根路径返回服务信息"""
     return {
-        "service": "商业化通用多媒体内容个性化推荐系统",
-        "version": "1.0.0",
+        "service": "千寻 (QianXun) - 企业级推荐云平台",
+        "version": "2.0.0",
         "docs": "/docs",
         "admin": "/admin",
+        "saas_admin": "/saas-admin",
         "health": "/api/v1/health",
     }
 
@@ -807,10 +811,11 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     logger.info("=" * 60)
-    logger.info("商业化通用多媒体内容个性化推荐系统")
+    logger.info("千寻 (QianXun) - 企业级推荐云平台")
     logger.info("=" * 60)
     logger.info(f"服务地址: http://{args.host}:{args.port}")
-    logger.info(f"管理后台: http://{args.host}:{args.port}/admin")
+    logger.info(f"超级管理员后台: http://{args.host}:{args.port}/admin")
+    logger.info(f"租户管理后台: http://{args.host}:{args.port}/saas-admin")
     logger.info(f"API文档: http://{args.host}:{args.port}/docs")
     logger.info(f"健康检查: http://{args.host}:{args.port}/api/v1/health")
     logger.info("=" * 60)

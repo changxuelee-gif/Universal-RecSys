@@ -119,6 +119,17 @@ async def get_api_key_tenant(
     1. JWT Bearer Token（管理后台使用）
     2. X-API-Key请求头（生产环境API调用）
 
+    Admin用户跨租户支持：
+    - 当JWT认证用户是admin角色时，检查X-Admin-Tenant-ID请求头
+    - 如果存在且值为有效数字，验证租户存在后切换到该租户
+    - 非admin用户传该header时忽略
+    - admin不传该header时使用自己的tenant_id
+
+    禁用租户检查：
+    - API Key认证：租户disabled时返回403
+    - JWT普通用户（tenant_admin）：租户disabled时返回403
+    - JWT admin角色：允许访问（可查看已禁用租户）
+
     Args:
         request: FastAPI请求对象
         credentials: JWT Bearer凭证（可选）
@@ -137,11 +148,40 @@ async def get_api_key_tenant(
                 user_result = await db.execute(select(User).where(User.id == int(user_id)))
                 user = user_result.scalar_one_or_none()
                 if user and user.is_active:
+                    # 默认使用用户自己的租户
+                    tenant_id = user.tenant_id
+
+                    # Admin用户支持跨租户操作
+                    if user.role == "admin":
+                        admin_tenant_header = request.headers.get("X-Admin-Tenant-ID")
+                        if admin_tenant_header:
+                            try:
+                                target_tenant_id = int(admin_tenant_header)
+                                # 验证目标租户存在
+                                target_tenant_result = await db.execute(
+                                    select(Tenant).where(Tenant.id == target_tenant_id)
+                                )
+                                target_tenant = target_tenant_result.scalar_one_or_none()
+                                if target_tenant:
+                                    tenant_id = target_tenant_id
+                            except (ValueError, TypeError):
+                                # header值不是有效数字，忽略
+                                pass
+
+                    # 获取目标租户
                     tenant_result = await db.execute(
-                        select(Tenant).where(Tenant.id == user.tenant_id)
+                        select(Tenant).where(Tenant.id == tenant_id)
                     )
                     tenant = tenant_result.scalar_one_or_none()
                     if tenant:
+                        # 禁用租户检查
+                        if tenant.status != "active":
+                            # Admin可以访问已禁用租户
+                            if user.role != "admin":
+                                raise HTTPException(
+                                    status_code=status.HTTP_403_FORBIDDEN,
+                                    detail={"code": 403, "message": "租户已被禁用"},
+                                )
                         set_current_tenant(tenant.id)
                         set_current_user(user.id)
                         return tenant, None, user
@@ -192,6 +232,7 @@ async def get_api_key_tenant(
             detail={"code": 401, "message": "API Key所属租户不存在"},
         )
 
+    # API Key认证：禁用租户直接拒绝
     if tenant.status != "active":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

@@ -1,14 +1,43 @@
 version: '3.8'
 
+# 千寻 (QianXun) 宝塔面板专用部署配置
+# 说明：宝塔自带Nginx占用80/443端口，本配置仅保留API+PostgreSQL，Nginx反向代理由宝塔配置
+
 services:
-  recsys-api:
+  # PostgreSQL 数据库
+  postgres:
+    image: postgres:15-alpine
+    container_name: qianxun-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: qianxun
+      POSTGRES_USER: qianxun
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-QianXun2024!}
+      TZ: Asia/Shanghai
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qianxun -d qianxun"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - qianxun-network
+
+  # 千寻推荐API服务
+  api:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: recsaas-api
+    container_name: qianxun-api
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - ./data:/app/data
       - ./saved_models:/app/saved_models
@@ -19,11 +48,7 @@ services:
     environment:
       - TZ=Asia/Shanghai
       - PYTHONUNBUFFERED=1
-      # 可通过环境变量覆盖.env中的配置
-      # - DATABASE_URL=postgresql+asyncpg://user:pass@host:5432/db
-      # - JWT_SECRET_KEY=your-secret-key
-      # - ADMIN_EMAIL=admin@example.com
-      # - ADMIN_PASSWORD=Admin123456
+      - DATABASE_URL=postgresql+asyncpg://qianxun:${DB_PASSWORD:-QianXun2024!}@postgres:5432/qianxun
     env_file:
       - .env
     deploy:
@@ -39,10 +64,15 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 60s
+      start_period: 120s
     networks:
-      - recsys-network
+      - qianxun-network
+
+volumes:
+  postgres_data:
+    name: qianxun_postgres_data
 
 networks:
-  recsys-network:
+  qianxun-network:
     driver: bridge
+    name: qianxun-network

@@ -69,6 +69,20 @@ class TenantContextMiddleware(BaseHTTPMiddleware):
                             user = result.scalar_one_or_none()
                             if user:
                                 tenant_id = user.tenant_id
+                                # Admin用户跨租户支持
+                                if user.role == "admin":
+                                    admin_tenant_header = request.headers.get("X-Admin-Tenant-ID")
+                                    if admin_tenant_header:
+                                        try:
+                                            target_tenant_id = int(admin_tenant_header)
+                                            tenant_result = await db.execute(
+                                                select(Tenant).where(Tenant.id == target_tenant_id)
+                                            )
+                                            target_tenant = tenant_result.scalar_one_or_none()
+                                            if target_tenant:
+                                                tenant_id = target_tenant_id
+                                        except (ValueError, TypeError):
+                                            pass
 
                 elif api_key_header:
                     key_prefix = api_key_header[:8]

@@ -38,7 +38,7 @@ class UserRegisterRequest(BaseModel):
 
 class UserLoginRequest(BaseModel):
     """用户登录请求模型"""
-    email: EmailStr = Field(..., description="邮箱地址")
+    email: str = Field(..., description="邮箱地址")
     password: str = Field(..., description="密码")
 
 
@@ -58,7 +58,7 @@ class RefreshTokenRequest(BaseModel):
 class UserResponse(BaseModel):
     """用户信息响应模型"""
     id: int = Field(..., description="用户ID")
-    email: EmailStr = Field(..., description="邮箱")
+    email: str = Field(..., description="邮箱")
     nickname: Optional[str] = Field(None, description="昵称")
     role: str = Field(..., description="角色")
     tenant_id: int = Field(..., description="租户ID")

@@ -1,4 +1,4 @@
-# Universal-RecSys: 企业级通用多场景推荐系统
+# 千寻 (QianXun): 企业级通用多场景推荐系统云平台
 
 <div align="center">
 
@@ -10,9 +10,9 @@
 ![Version](https://img.shields.io/badge/Version-v1.1.0-orange.svg)
 ![Stars](https://img.shields.io/github/stars/changxuelee-gif/universal-recsys?style=social)
 
-**开箱即用 · 电商/新闻/短视频三场景 · 内置管理后台 · 中文注释 · 商用级架构**
+**开箱即用 · 电商/新闻/短视频三场景 · 内置管理后台 · 中文注释 · 商用级SaaS架构**
 
-[在线演示]() · [文档](docs/) · [API文档](#-api接口) · [管理后台截图](#-管理后台) · [快速开始](#-快速开始)
+[在线演示](https://qianxun.tengxiangtech.com) · [文档](docs/) · [API文档](#-api接口) · [管理后台截图](#-管理后台) · [快速开始](#-快速开始)
 
 </div>
 
@@ -20,11 +20,11 @@
 
 ## 📖 项目简介
 
-Universal-RecSys 是一套基于 PyTorch + FastAPI 构建的**企业级通用推荐系统**，一套代码同时支持**电商商品、新闻资讯、短视频**三大主流推荐业务场景。
+千寻 (QianXun) 是一套基于 PyTorch + FastAPI 构建的**企业级通用推荐系统SaaS云平台**，一套代码同时支持**电商商品、新闻资讯、短视频**三大主流推荐业务场景。
 
-系统实现了完整的推荐链路：特征工程 → 多路召回（UserCF/ItemCF/热度/DSSM双塔）→ DeepFM精排 → 冷热启动策略 → 效果评估，并内置**可视化管理后台**，开箱即用。
+系统实现了完整的推荐链路：特征工程 → 多路召回（UserCF/ItemCF/热度/DSSM双塔）→ DeepFM精排 → 冷热启动策略 → 效果评估，并内置**可视化管理后台**，开箱即用，支持多租户SaaS模式。
 
-无论是用于商业项目交付、推荐系统学习、毕业设计还是算法原型验证，本项目都能帮你快速搭建起一套工业级推荐系统。
+无论是用于商业项目交付、推荐系统学习、毕业设计还是算法原型验证，千寻都能帮你快速搭建起一套工业级推荐系统。
 
 ---
 

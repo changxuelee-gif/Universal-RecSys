@@ -1,7 +1,7 @@
 FROM python:3.11-slim
 
 LABEL maintainer="recsys-team"
-LABEL description="RecSaaS - Commercial Universal Multimedia Content Personalized Recommendation System (SaaS Edition)"
+LABEL description="QianXun (千寻) - Enterprise Multi-Scene Recommendation System SaaS Platform"
 LABEL version="2.0.0"
 
 WORKDIR /app
